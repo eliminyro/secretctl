@@ -2,57 +2,91 @@ package gcp
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
-	"time"
+
+	secretmanager "cloud.google.com/go/secretmanager/apiv1"
+	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
+	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
 
 	"github.com/eliminyro/secretctl/internal/provider"
 )
 
+// smClient is the subset of the Secret Manager client API we use.
+// It exists so tests can supply a mock implementation.
+type smClient interface {
+	AccessSecretVersion(ctx context.Context, req *secretmanagerpb.AccessSecretVersionRequest, opts ...interface{}) (*secretmanagerpb.AccessSecretVersionResponse, error)
+	ListSecrets(ctx context.Context, req *secretmanagerpb.ListSecretsRequest, opts ...interface{}) secretIterator
+	Close() error
+}
+
+// secretIterator abstracts the paginated iterator returned by ListSecrets.
+type secretIterator interface {
+	Next() (*secretmanagerpb.Secret, error)
+}
+
+// realClient wraps the real SDK client to satisfy smClient.
+type realClient struct {
+	c *secretmanager.Client
+}
+
+func (r *realClient) AccessSecretVersion(ctx context.Context, req *secretmanagerpb.AccessSecretVersionRequest, _ ...interface{}) (*secretmanagerpb.AccessSecretVersionResponse, error) {
+	return r.c.AccessSecretVersion(ctx, req)
+}
+
+func (r *realClient) ListSecrets(ctx context.Context, req *secretmanagerpb.ListSecretsRequest, _ ...interface{}) secretIterator {
+	return r.c.ListSecrets(ctx, req)
+}
+
+func (r *realClient) Close() error {
+	return r.c.Close()
+}
+
 // Provider implements provider.Provider for GCP Secret Manager.
 type Provider struct {
 	projectID string
-	token     string
-	baseURL   string
-	client    *http.Client
+	client    smClient
 }
 
-// New creates a GCP Secret Manager provider.
-func New(projectID, token string) *Provider {
+// New creates a GCP Secret Manager provider using Application Default Credentials.
+func New(projectID string, clientOpts ...option.ClientOption) (*Provider, error) {
+	ctx := context.Background()
+	c, err := secretmanager.NewClient(ctx, clientOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("gcp: creating client: %w", err)
+	}
 	return &Provider{
 		projectID: projectID,
-		token:     token,
-		baseURL:   "https://secretmanager.googleapis.com",
-		client: &http.Client{
-			Timeout: 10 * time.Second,
-		},
-	}
+		client:    &realClient{c: c},
+	}, nil
 }
 
-// NewWithBaseURL creates a GCP Secret Manager provider with a custom base URL (for testing).
-func NewWithBaseURL(projectID, token, baseURL string) *Provider {
-	p := New(projectID, token)
-	p.baseURL = strings.TrimRight(baseURL, "/")
-	return p
+// NewWithClient creates a GCP Secret Manager provider with a custom client (for testing).
+func NewWithClient(projectID string, client smClient) *Provider {
+	return &Provider{
+		projectID: projectID,
+		client:    client,
+	}
 }
 
 func (p *Provider) Name() string { return "gcp" }
 
 func (p *Provider) Validate(ctx context.Context) error {
-	if p.token == "" {
-		return fmt.Errorf("gcp: token is empty")
-	}
 	if p.projectID == "" {
 		return fmt.Errorf("gcp: project ID is empty")
 	}
 
-	url := fmt.Sprintf("%s/v1/projects/%s/secrets?pageSize=1", p.baseURL, p.projectID)
-	_, err := p.doGet(ctx, url)
-	if err != nil {
+	// List secrets with page size 1 to verify credentials and project access.
+	req := &secretmanagerpb.ListSecretsRequest{
+		Parent:   fmt.Sprintf("projects/%s", p.projectID),
+		PageSize: 1,
+	}
+	it := p.client.ListSecrets(ctx, req)
+	// We just need to call Next once; iterator.Done is fine (empty project).
+	_, err := it.Next()
+	if err != nil && err != iterator.Done {
 		return fmt.Errorf("gcp: validating credentials: %w", err)
 	}
 	return nil
@@ -68,35 +102,20 @@ func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provi
 		version = "latest"
 	}
 
-	url := fmt.Sprintf("%s/v1/projects/%s/secrets/%s/versions/%s:access",
-		p.baseURL, p.projectID, name, version)
-
-	body, err := p.doGet(ctx, url)
+	resourceName := fmt.Sprintf("projects/%s/secrets/%s/versions/%s", p.projectID, name, version)
+	resp, err := p.client.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{
+		Name: resourceName,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("gcp: fetching %s: %w", path, err)
 	}
 
-	var resp struct {
-		Name    string `json:"name"`
-		Payload struct {
-			Data string `json:"data"`
-		} `json:"payload"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("gcp: parsing response: %w", err)
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(resp.Payload.Data)
-	if err != nil {
-		return nil, fmt.Errorf("gcp: decoding payload: %w", err)
-	}
-
-	value := string(decoded)
+	value := string(resp.Payload.Data)
 
 	// If a field is specified, try to parse the value as JSON and extract the field.
 	if field != "" {
 		var data map[string]any
-		if err := json.Unmarshal(decoded, &data); err != nil {
+		if err := json.Unmarshal(resp.Payload.Data, &data); err != nil {
 			return nil, fmt.Errorf("gcp: secret value is not JSON, cannot extract field %q", field)
 		}
 		v, ok := data[field]
@@ -118,70 +137,48 @@ func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provi
 	}, nil
 }
 
-func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry, error) {
-	url := fmt.Sprintf("%s/v1/projects/%s/secrets", p.baseURL, p.projectID)
-
-	body, err := p.doGet(ctx, url)
-	if err != nil {
-		return nil, fmt.Errorf("gcp: listing secrets: %w", err)
+func (p *Provider) List(ctx context.Context, _ string) ([]provider.ListEntry, error) {
+	req := &secretmanagerpb.ListSecretsRequest{
+		Parent: fmt.Sprintf("projects/%s", p.projectID),
 	}
 
-	var resp struct {
-		Secrets []struct {
-			Name   string            `json:"name"`
-			Labels map[string]string `json:"labels"`
-		} `json:"secrets"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("gcp: parsing list response: %w", err)
-	}
+	var entries []provider.ListEntry
+	it := p.client.ListSecrets(ctx, req)
+	for {
+		s, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gcp: listing secrets: %w", err)
+		}
 
-	entries := make([]provider.ListEntry, 0, len(resp.Secrets))
-	for _, s := range resp.Secrets {
 		// Name is fully qualified: projects/{project}/secrets/{name}
-		// Extract just the secret name.
 		shortName := s.Name
 		if idx := strings.LastIndex(s.Name, "/"); idx >= 0 {
 			shortName = s.Name[idx+1:]
 		}
+
+		meta := make(map[string]string, len(s.Labels))
+		for k, v := range s.Labels {
+			meta[k] = v
+		}
+
 		entries = append(entries, provider.ListEntry{
 			Name: shortName,
-			Meta: s.Labels,
+			Meta: meta,
 		})
 	}
 
 	return entries, nil
 }
 
-func (p *Provider) Rotate(ctx context.Context, path string) (*provider.Secret, error) {
+func (p *Provider) Rotate(_ context.Context, _ string) (*provider.Secret, error) {
 	return nil, fmt.Errorf("gcp: Rotate not implemented")
 }
 
-func (p *Provider) Revoke(ctx context.Context, path string) error {
+func (p *Provider) Revoke(_ context.Context, _ string) error {
 	return fmt.Errorf("gcp: Revoke not implemented")
-}
-
-// --- helpers ---
-
-func (p *Provider) doGet(ctx context.Context, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+p.token)
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close() //nolint:errcheck
-
-	if resp.StatusCode != 200 {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, string(body))
-	}
-
-	return io.ReadAll(resp.Body)
 }
 
 // parsePath splits a path into secret name and optional version.
