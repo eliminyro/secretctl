@@ -114,8 +114,6 @@ func TestLoadEmptyPathUsesDefault(t *testing.T) {
 	}
 }
 
-
-
 func TestLoadEmptyFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "empty.yaml")

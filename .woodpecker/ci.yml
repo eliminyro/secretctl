@@ -19,12 +19,16 @@ steps:
     depends_on: []
 
   - name: lint
-    image: golangci/golangci-lint:v2.1-alpine
+    image: golang:1.25-alpine
+    environment:
+      CGO_ENABLED: "1"
     volumes:
       - /tmp/secretctl-ci/lint-cache:/root/.cache/golangci-lint
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
     commands:
+      - apk add --no-cache gcc musl-dev curl
+      - curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b /usr/local/bin
       - golangci-lint run
     depends_on: []
 
