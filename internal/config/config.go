@@ -9,12 +9,26 @@ import (
 )
 
 type Config struct {
-	Server    ServerConfig  `yaml:"server"`
-	Auth      AuthConfig    `yaml:"auth"`
-	Store     StoreConfig   `yaml:"store"`
-	Crypto    CryptoConfig  `yaml:"crypto"`
-	Providers []ProviderRef `yaml:"providers"`
-	Notify    NotifyConfig  `yaml:"notify"`
+	Server    ServerConfig   `yaml:"server"`
+	Auth      AuthConfig     `yaml:"auth"`
+	Store     StoreConfig    `yaml:"store"`
+	Crypto    CryptoConfig   `yaml:"crypto"`
+	Providers []ProviderRef  `yaml:"providers"`
+	Notify    NotifyConfig   `yaml:"notify"`
+	Rotation  RotationConfig `yaml:"rotation"`
+}
+
+type RotationConfig struct {
+	Rules []RotationRule `yaml:"rules"`
+}
+
+type RotationRule struct {
+	Name     string            `yaml:"name"`     // unique rule name
+	Provider string            `yaml:"provider"` // provider name from providers list
+	Path     string            `yaml:"path"`     // provider-specific path
+	Action   string            `yaml:"action"`   // renew_token, regenerate, rotate_key, renew_lease, command
+	Schedule string            `yaml:"schedule"` // cron expression (reserved for future use)
+	Config   map[string]string `yaml:"config"`   // action-specific config (length, charset, command, etc.)
 }
 
 type AuthConfig struct {

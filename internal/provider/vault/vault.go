@@ -190,7 +190,62 @@ func (p *Provider) listFields(ctx context.Context, mount, path string) ([]provid
 }
 
 func (p *Provider) Rotate(ctx context.Context, path string) (*provider.Secret, error) {
-	return nil, fmt.Errorf("vault: Rotate not implemented")
+	// Token self-renewal paths.
+	if path == "auth/token/renew-self" || path == "token/renew" {
+		return p.renewToken(ctx)
+	}
+
+	// For KV paths, rotation (write-back) is not yet supported.
+	return nil, fmt.Errorf("vault: Rotate not implemented for path %q (KV write support pending)", path)
+}
+
+func (p *Provider) renewToken(ctx context.Context) (*provider.Secret, error) {
+	url := p.addr + "/v1/auth/token/renew-self"
+
+	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader("{}"))
+	if err != nil {
+		return nil, fmt.Errorf("vault: creating renew request: %w", err)
+	}
+	req.Header.Set("X-Vault-Token", p.token)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("vault: renewing token: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("vault: reading renew response: %w", err)
+	}
+
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("vault: renew token: status %d: %s", resp.StatusCode, body)
+	}
+
+	var renewResp struct {
+		Auth struct {
+			ClientToken   string `json:"client_token"`
+			LeaseDuration int    `json:"lease_duration"`
+			Renewable     bool   `json:"renewable"`
+		} `json:"auth"`
+	}
+	if err := json.Unmarshal(body, &renewResp); err != nil {
+		return nil, fmt.Errorf("vault: parsing renew response: %w", err)
+	}
+
+	meta := map[string]string{
+		"lease_duration": fmt.Sprintf("%d", renewResp.Auth.LeaseDuration),
+		"renewable":      fmt.Sprintf("%t", renewResp.Auth.Renewable),
+		"renewed_at":     time.Now().UTC().Format(time.RFC3339),
+	}
+
+	return &provider.Secret{
+		Name:  "auth/token/renew-self",
+		Value: renewResp.Auth.ClientToken,
+		Meta:  meta,
+	}, nil
 }
 
 func (p *Provider) Revoke(ctx context.Context, path string) error {
