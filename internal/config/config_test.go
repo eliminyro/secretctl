@@ -115,6 +115,9 @@ func TestLoadEmptyPathUsesDefault(t *testing.T) {
 }
 
 func TestLoadPermissionDenied(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("skipping permission test when running as root")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "noperm.yaml")
 	if err := os.WriteFile(path, []byte("server:\n  addr: ':1234'\n"), 0o644); err != nil {

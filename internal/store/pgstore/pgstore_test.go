@@ -80,9 +80,9 @@ func TestConcurrentPuts(t *testing.T) {
 	// Concurrent updates with same expected version — exactly one should win
 	const workers = 10
 	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		wins     int
+		wg        sync.WaitGroup
+		mu        sync.Mutex
+		wins      int
 		conflicts int
 	)
 

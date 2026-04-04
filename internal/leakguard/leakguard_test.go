@@ -181,9 +181,9 @@ func TestExtractCommandEdgeCases(t *testing.T) {
 		{"VAR=val /usr/bin/curl", "curl"},
 		{"", ""},
 		{"   ", ""},
-		{"VAR=val", ""},              // env var with no command
-		{"A=1 B=2", ""},              // multiple env vars, no command
-		{"A=1 B=2 C=3", ""},          // three env vars, no command
+		{"VAR=val", ""},     // env var with no command
+		{"A=1 B=2", ""},     // multiple env vars, no command
+		{"A=1 B=2 C=3", ""}, // three env vars, no command
 	}
 
 	for _, tc := range cases {

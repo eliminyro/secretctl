@@ -29,11 +29,11 @@ type SecretRecord struct {
 
 // ListFilter controls filtering and pagination for List operations.
 type ListFilter struct {
-	Provider  string // filter by provider name (empty = all)
-	Prefix    string // filter by name prefix
-	Limit     int    // max results (0 = no limit)
-	Offset    int
-	Expired   *bool  // nil = all, true = only expired, false = only non-expired
+	Provider string // filter by provider name (empty = all)
+	Prefix   string // filter by name prefix
+	Limit    int    // max results (0 = no limit)
+	Offset   int
+	Expired  *bool // nil = all, true = only expired, false = only non-expired
 }
 
 // VersionEntry represents a single version in the history.

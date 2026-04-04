@@ -9,12 +9,12 @@ import (
 )
 
 type Config struct {
-	Server    ServerConfig   `yaml:"server"`
-	Auth      AuthConfig     `yaml:"auth"`
-	Store     StoreConfig    `yaml:"store"`
-	Crypto    CryptoConfig   `yaml:"crypto"`
-	Providers []ProviderRef  `yaml:"providers"`
-	Notify    NotifyConfig   `yaml:"notify"`
+	Server    ServerConfig  `yaml:"server"`
+	Auth      AuthConfig    `yaml:"auth"`
+	Store     StoreConfig   `yaml:"store"`
+	Crypto    CryptoConfig  `yaml:"crypto"`
+	Providers []ProviderRef `yaml:"providers"`
+	Notify    NotifyConfig  `yaml:"notify"`
 }
 
 type AuthConfig struct {

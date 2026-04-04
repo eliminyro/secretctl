@@ -50,7 +50,7 @@ func TestResolveWithTemplates(t *testing.T) {
 func TestResolveMultipleTemplates(t *testing.T) {
 	e := New(leakguard.DefaultGuard(), stubResolver(map[string]string{
 		"{{vault:ansible@auth:key}}": "vault-key",
-		"{{gcp:proj/data}}":         "gcp-data",
+		"{{gcp:proj/data}}":          "gcp-data",
 	}))
 
 	resolved, err := e.Resolve(context.Background(),

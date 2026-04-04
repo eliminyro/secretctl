@@ -5,10 +5,10 @@ when:
 steps:
   - name: test
     image: golang:1.25-alpine
-    volumes:
-      - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
-      - /tmp/secretctl-ci/go-mod:/go/pkg/mod
+    environment:
+      CGO_ENABLED: "1"
     commands:
+      - apk add --no-cache gcc musl-dev
       - go test -v ./...
 
   - name: fmt

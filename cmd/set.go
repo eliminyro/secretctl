@@ -21,10 +21,10 @@ Metadata can be attached as key=value pairs via --meta.`,
 
 var (
 	setProvider string
-	setPath    string
+	setPath     string
 	setValue    string
-	setMeta    []string
-	setExpires string
+	setMeta     []string
+	setExpires  string
 )
 
 func init() {
