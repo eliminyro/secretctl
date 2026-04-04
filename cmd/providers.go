@@ -8,6 +8,7 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
+	"github.com/eliminyro/secretctl/internal/provider/gcp"
 	"github.com/eliminyro/secretctl/internal/provider/vault"
 )
 
@@ -56,6 +57,13 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 		}
 
 		return vault.New(addr, token), nil
+
+	case "gcp":
+		projectID := ref.Config["project_id"]
+		if projectID == "" {
+			return nil, fmt.Errorf("gcp project_id not configured")
+		}
+		return gcp.New(projectID)
 
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", ref.Type)
