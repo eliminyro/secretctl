@@ -47,12 +47,17 @@ func TestProviderValidateCmd_Registration(t *testing.T) {
 }
 
 func TestProviderListCmd_TableOutput(t *testing.T) {
+	setupTestConfigWithProviders(t)
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"provider", "list"})
-	_ = cmd.Execute()
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
 	out := buf.String()
 	if !strings.Contains(out, "NAME") {
@@ -61,14 +66,19 @@ func TestProviderListCmd_TableOutput(t *testing.T) {
 }
 
 func TestProviderListCmd_JSONOutput(t *testing.T) {
+	setupTestConfigWithProviders(t)
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"provider", "list", "--format", "json"})
-	_ = cmd.Execute()
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
-	var result map[string]interface{}
+	var result map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
 		t.Fatalf("expected valid JSON, got error: %v\noutput: %s", err, buf.String())
 	}
@@ -87,15 +97,21 @@ func TestProviderValidateCmd_RequiresArg(t *testing.T) {
 }
 
 func TestProviderValidateCmd_Output(t *testing.T) {
+	setupTestConfigWithProviders(t)
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"provider", "validate", "vault"})
-	_ = cmd.Execute()
+	err := cmd.Execute()
 
-	out := buf.String()
-	if !strings.Contains(out, "not configured") {
-		t.Fatalf("expected 'not configured' in output, got: %s", out)
+	// With no vault provider configured, this should return an error.
+	if err == nil {
+		t.Fatal("expected error for unconfigured provider")
+	}
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "not found") {
+		t.Fatalf("expected 'not found' in error, got: %s", errMsg)
 	}
 }

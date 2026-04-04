@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/store"
 )
 
 func TestHistoryCmd_Registration(t *testing.T) {
@@ -30,12 +32,24 @@ func TestHistoryCmd_RequiresArg(t *testing.T) {
 }
 
 func TestHistoryCmd_TableOutput(t *testing.T) {
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name:     "mysecret",
+		Provider: "test",
+		Path:     "test/path",
+		Value:    []byte("v1"),
+		Meta:     map[string]string{},
+	})
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"history", "mysecret"})
-	_ = cmd.Execute()
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
 	out := buf.String()
 	if !strings.Contains(out, "VERSION") {
@@ -44,19 +58,32 @@ func TestHistoryCmd_TableOutput(t *testing.T) {
 }
 
 func TestHistoryCmd_JSONOutput(t *testing.T) {
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name:     "mysecret",
+		Provider: "test",
+		Path:     "test/path",
+		Value:    []byte("v1"),
+		Meta:     map[string]string{},
+	})
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"history", "--format", "json", "mysecret"})
-	_ = cmd.Execute()
-
-	var result map[string]interface{}
-	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
-		t.Fatalf("expected valid JSON, got error: %v\noutput: %s", err, buf.String())
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result["versions"]; !ok {
-		t.Fatal("expected 'versions' key in JSON output")
+
+	// The JSON output is an array, not an object with "versions" key.
+	var result []any
+	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
+		t.Fatalf("expected valid JSON array, got error: %v\noutput: %s", err, buf.String())
+	}
+	if len(result) == 0 {
+		t.Fatal("expected at least one version entry")
 	}
 }
 

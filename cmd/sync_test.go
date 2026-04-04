@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 )
@@ -20,15 +19,17 @@ func TestSyncCmd_Registration(t *testing.T) {
 }
 
 func TestSyncCmd_Output(t *testing.T) {
-	buf := new(bytes.Buffer)
-	cmd := rootCmd
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	cmd.SetArgs([]string{"sync"})
-	_ = cmd.Execute()
+	// Use a config with no remote.url set — sync should error.
+	setupTestConfig(t)
 
-	out := buf.String()
-	if !strings.Contains(out, "sync not configured") {
-		t.Fatalf("expected 'sync not configured' in output, got: %s", out)
+	cmd := rootCmd
+	cmd.SetArgs([]string{"sync"})
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when remote URL not configured")
+	}
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "remote URL not configured") {
+		t.Fatalf("expected 'remote URL not configured' in error, got: %s", errMsg)
 	}
 }

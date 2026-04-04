@@ -1,10 +1,13 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"strings"
+	"time"
 
+	"github.com/eliminyro/secretctl/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -51,21 +54,54 @@ func parseMeta(pairs []string) (map[string]string, error) {
 func runSet(cmd *cobra.Command, args []string) error {
 	name := args[0]
 
-	if _, err := parseMeta(setMeta); err != nil {
+	meta, err := parseMeta(setMeta)
+	if err != nil {
 		return err
 	}
 
-	// TODO: wire up real store from config
-	if getFormat == "json" {
-		out := map[string]string{
-			"error": "store not configured",
-			"name":  name,
+	// Determine value: flag or stdin
+	value := setValue
+	if value == "" {
+		fi, _ := os.Stdin.Stat()
+		if fi.Mode()&os.ModeCharDevice == 0 {
+			data, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return fmt.Errorf("reading stdin: %w", err)
+			}
+			value = strings.TrimRight(string(data), "\n")
 		}
-		data, _ := json.MarshalIndent(out, "", "  ")
-		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
-		return nil
+	}
+	if value == "" {
+		return fmt.Errorf("no value provided: use --value or pipe via stdin")
 	}
 
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "error: store not configured (secret: %s)\n", name)
+	rec := &store.SecretRecord{
+		Name:     name,
+		Provider: setProvider,
+		Path:     setPath,
+		Value:    []byte(value),
+		Meta:     meta,
+	}
+
+	if setExpires != "" {
+		t, err := time.Parse(time.RFC3339, setExpires)
+		if err != nil {
+			return fmt.Errorf("invalid --expires value: %w", err)
+		}
+		rec.ExpiresAt = &t
+	}
+
+	st, err := loadStore()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	ver, err := st.Put(cmd.Context(), rec, 0)
+	if err != nil {
+		return fmt.Errorf("storing secret %q: %w", name, err)
+	}
+
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "secret %q saved (version %d)\n", name, ver)
 	return nil
 }

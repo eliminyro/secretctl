@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -41,25 +42,69 @@ func init() {
 }
 
 func runProviderList(cmd *cobra.Command, args []string) error {
-	// TODO: wire up real provider registry from config
+	reg, err := loadProviders()
+	if err != nil {
+		return fmt.Errorf("loading providers: %w", err)
+	}
+
+	ctx := context.Background()
+	names := reg.List()
+
 	if providerListFormat == "json" {
-		out := map[string]interface{}{
-			"providers": []interface{}{},
+		type entry struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
 		}
+		entries := make([]entry, 0, len(names))
+		for _, n := range names {
+			p, _ := reg.Get(n)
+			status := "ok"
+			if vErr := p.Validate(ctx); vErr != nil {
+				status = vErr.Error()
+			}
+			entries = append(entries, entry{Name: n, Status: status})
+		}
+		out := map[string]any{"providers": entries}
 		data, _ := json.MarshalIndent(out, "", "  ")
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 		return nil
 	}
 
-	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "NAME  TYPE  STATUS")
-	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "(no providers configured)")
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "NAME\tSTATUS")
+	if len(names) == 0 {
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "(no providers configured)")
+		return nil
+	}
+	for _, n := range names {
+		p, _ := reg.Get(n)
+		status := "ok"
+		if vErr := p.Validate(ctx); vErr != nil {
+			status = vErr.Error()
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", n, status)
+	}
 	return nil
 }
 
 func runProviderValidate(cmd *cobra.Command, args []string) error {
 	name := args[0]
 
-	// TODO: wire up real provider registry from config
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "error: provider %q not configured\n", name)
+	reg, err := loadProviders()
+	if err != nil {
+		return fmt.Errorf("loading providers: %w", err)
+	}
+
+	p, ok := reg.Get(name)
+	if !ok {
+		return fmt.Errorf("provider %q not found", name)
+	}
+
+	ctx := context.Background()
+	if err := p.Validate(ctx); err != nil {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "provider %q: validation failed: %v\n", name, err)
+		return err
+	}
+
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "provider %q: ok\n", name)
 	return nil
 }

@@ -29,16 +29,43 @@ func TestSetCmd_RequiresArg(t *testing.T) {
 }
 
 func TestSetCmd_TextOutput(t *testing.T) {
+	setupTestConfig(t)
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"set", "mysecret", "--value", "abc"})
-	_ = cmd.Execute()
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
 	out := buf.String()
-	if !strings.Contains(out, "store not configured") {
-		t.Fatalf("expected 'store not configured' in output, got: %s", out)
+	if !strings.Contains(out, "saved") {
+		t.Fatalf("expected 'saved' in output, got: %s", out)
+	}
+	if !strings.Contains(out, "version 1") {
+		t.Fatalf("expected 'version 1' in output, got: %s", out)
+	}
+}
+
+func TestSetCmd_NoValue(t *testing.T) {
+	setupTestConfig(t)
+
+	// Reset the package-level setValue that may persist from previous tests.
+	oldSetValue := setValue
+	setValue = ""
+	t.Cleanup(func() { setValue = oldSetValue })
+
+	cmd := rootCmd
+	cmd.SetArgs([]string{"set", "mysecret"})
+	buf := new(bytes.Buffer)
+	cmd.SetOut(buf)
+	cmd.SetErr(buf)
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("expected error when no value provided")
 	}
 }
 
