@@ -14,7 +14,7 @@ import (
 func setupTestServer(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
 	st := newTestStore(t)
-	srv := New(st)
+	srv := NewTestServer(st, "")
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return srv, ts

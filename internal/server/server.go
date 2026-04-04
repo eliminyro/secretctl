@@ -2,112 +2,166 @@ package server
 
 import (
 	"context"
-	"log"
-	"net"
+	"errors"
+	"log/slog"
 	"net/http"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-
-	"github.com/eliminyro/secretctl/internal/auth"
 	"github.com/eliminyro/secretctl/internal/store"
 )
 
-// AuthConfig configures authentication for the server.
-type AuthConfig struct {
-	Token    string
-	OIDCIss  string
-	OIDCAddr string // OIDC client ID (audience)
+// Config holds HTTP server configuration.
+type Config struct {
+	Addr            string
+	ReadTimeout     time.Duration
+	WriteTimeout    time.Duration
+	IdleTimeout     time.Duration
+	ShutdownTimeout time.Duration
 }
 
-// Server wraps the HTTP server and its dependencies.
+// Server is a lifecycle-aware HTTP server with graceful shutdown support.
 type Server struct {
-	store  store.Store
-	router chi.Router
-	http   *http.Server
+	cfg           Config
+	http          *http.Server
+	logger        *slog.Logger
+	shutdownHooks []func(context.Context) error
+	mu            sync.Mutex
+
+	// store is only set via NewTestServer for test seeding; not used at runtime.
+	store store.Store
 }
 
-// New creates a Server with the given store and optional auth config.
-func New(s store.Store, authCfg ...AuthConfig) *Server {
-	srv := &Server{store: s}
-	var ac AuthConfig
-	if len(authCfg) > 0 {
-		ac = authCfg[0]
+// New creates a Server with the given config and logger.
+func New(cfg Config, logger *slog.Logger) *Server {
+	if logger == nil {
+		logger = slog.Default()
 	}
-	srv.router = srv.buildRouter(ac)
-	return srv
+	return &Server{
+		cfg:    cfg,
+		logger: logger,
+	}
 }
 
-func (s *Server) buildRouter(ac AuthConfig) chi.Router {
-	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
-	r.Use(middleware.RequestID)
+// OnShutdown registers a cleanup function executed in LIFO order on shutdown.
+func (s *Server) OnShutdown(fn func(context.Context) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shutdownHooks = append(s.shutdownHooks, fn)
+}
 
-	// Health is always unauthenticated
-	r.Get("/health", s.handleHealth)
+// SetHandler sets the HTTP handler (call after building router).
+func (s *Server) SetHandler(h http.Handler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.http != nil {
+		s.http.Handler = h
+	} else {
+		s.http = &http.Server{
+			Addr:         s.cfg.Addr,
+			Handler:      h,
+			ReadTimeout:  s.cfg.ReadTimeout,
+			WriteTimeout: s.cfg.WriteTimeout,
+			IdleTimeout:  s.cfg.IdleTimeout,
+		}
+	}
+}
 
-	// Build auth middleware if configured
-	var authMW *auth.Middleware
-	if ac.Token != "" || ac.OIDCIss != "" {
-		var oidcCfg *auth.OIDCConfig
-		if ac.OIDCIss != "" {
-			oidcCfg = &auth.OIDCConfig{
-				Issuer:   ac.OIDCIss,
-				ClientID: ac.OIDCAddr,
+// Handler returns the current HTTP handler (useful for testing).
+func (s *Server) Handler() http.Handler {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.http != nil {
+		return s.http.Handler
+	}
+	return nil
+}
+
+// Run starts the server and blocks until shutdown signal or context cancellation.
+// It handles SIGINT/SIGTERM and executes shutdown hooks with the configured timeout.
+func (s *Server) Run(ctx context.Context) error {
+	s.mu.Lock()
+	if s.http == nil {
+		s.mu.Unlock()
+		return errors.New("server: handler not set, call SetHandler before Run")
+	}
+	s.mu.Unlock()
+
+	// Listen for OS signals
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		s.logger.Info("server starting", "addr", s.cfg.Addr)
+		if err := s.http.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		s.logger.Info("received shutdown signal")
+	}
+
+	return s.shutdown()
+}
+
+func (s *Server) shutdown() error {
+	timeout := s.cfg.ShutdownTimeout
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	// Shutdown HTTP server first
+	s.logger.Info("shutting down HTTP server", "timeout", timeout)
+	if err := s.http.Shutdown(ctx); err != nil {
+		s.logger.Error("HTTP shutdown error", "error", err)
+	}
+
+	// Execute shutdown hooks in LIFO order
+	s.mu.Lock()
+	hooks := make([]func(context.Context) error, len(s.shutdownHooks))
+	copy(hooks, s.shutdownHooks)
+	s.mu.Unlock()
+
+	var firstErr error
+	for i := len(hooks) - 1; i >= 0; i-- {
+		if err := hooks[i](ctx); err != nil {
+			s.logger.Error("shutdown hook error", "error", err)
+			if firstErr == nil {
+				firstErr = err
 			}
 		}
-		authMW = auth.NewMiddleware(ac.Token, oidcCfg)
 	}
 
-	r.Route("/api/v1", func(r chi.Router) {
-		if authMW != nil {
-			r.Use(authMW.Wrap)
-		}
-		r.Get("/secrets", s.handleListSecrets)
-		r.Get("/secrets/{name}", s.handleGetSecret)
-		r.Put("/secrets/{name}", s.handlePutSecret)
-		r.Delete("/secrets/{name}", s.handleDeleteSecret)
-		r.Get("/secrets/{name}/history", s.handleSecretHistory)
-		r.Post("/secrets/{name}/touch", s.handleTouchSecret)
+	s.logger.Info("server stopped")
+	return firstErr
+}
+
+// NewTestServer creates a Server suitable for testing with BuildRouter's simple path.
+// It accepts a store and optional auth config, builds the router internally,
+// and returns a Server whose Handler() can be used with httptest.
+func NewTestServer(st store.Store, authToken string) *Server {
+	logger := NewLogger("error", "text")
+	srv := New(Config{}, logger)
+
+	router := BuildRouter(RouterConfig{
+		Store:     st,
+		Logger:    logger,
+		AuthToken: authToken,
 	})
+	srv.SetHandler(router)
 
-	return r
-}
-
-// Handler returns the http.Handler (useful for testing).
-func (s *Server) Handler() http.Handler {
-	return s.router
-}
-
-// ListenAndServe starts listening on addr. It blocks until the server is shut down.
-func (s *Server) ListenAndServe(addr string) error {
-	s.http = &http.Server{
-		Addr:         addr,
-		Handler:      s.router,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
-	}
-	return s.http.ListenAndServe()
-}
-
-// Serve accepts connections on the given listener.
-func (s *Server) Serve(ln net.Listener) error {
-	s.http = &http.Server{
-		Handler:      s.router,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
-	}
-	return s.http.Serve(ln)
-}
-
-// Shutdown gracefully shuts down the server.
-func (s *Server) Shutdown(ctx context.Context) error {
-	if s.http == nil {
-		return nil
-	}
-	log.Println("shutting down server...")
-	return s.http.Shutdown(ctx)
+	// Expose store for test seeding
+	srv.store = st
+	return srv
 }

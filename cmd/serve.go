@@ -3,10 +3,8 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
-	"os/signal"
-	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -42,6 +40,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 		cfg.Server.DSN = v
 	}
 
+	logger := server.NewLogger(cfg.Server.LogLevel, cfg.Server.LogFormat)
+
 	// Determine database path: server DSN > store local path
 	dbPath := cfg.Server.DSN
 	if dbPath == "" {
@@ -55,34 +55,32 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("opening store: %w", err)
 	}
-	defer func() { _ = st.Close() }()
 
-	// Auth config: env vars override config file
-	authCfg := server.AuthConfig{
-		Token:    envOrDefault("AUTH_TOKEN", cfg.Auth.Token),
-		OIDCIss:  envOrDefault("AUTH_OIDC_ISSUER", cfg.Auth.OIDC.Issuer),
-		OIDCAddr: envOrDefault("AUTH_OIDC_CLIENT_ID", cfg.Auth.OIDC.ClientID),
+	srvCfg := server.Config{
+		Addr:            cfg.Server.Addr,
+		ReadTimeout:     time.Duration(cfg.Server.ReadTimeout) * time.Second,
+		WriteTimeout:    time.Duration(cfg.Server.WriteTimeout) * time.Second,
+		IdleTimeout:     time.Duration(cfg.Server.IdleTimeout) * time.Second,
+		ShutdownTimeout: time.Duration(cfg.Server.ShutdownTimeout) * time.Second,
 	}
 
-	srv := server.New(st, authCfg)
+	srv := server.New(srvCfg, logger)
+	srv.OnShutdown(func(_ context.Context) error {
+		return st.Close()
+	})
 
-	// Graceful shutdown on SIGINT/SIGTERM
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	router := server.BuildRouter(server.RouterConfig{
+		Store:        st,
+		Logger:       logger,
+		AuthToken:    envOrDefault("AUTH_TOKEN", cfg.Auth.Token),
+		OIDCIssuer:   envOrDefault("AUTH_OIDC_ISSUER", cfg.Auth.OIDC.Issuer),
+		OIDCClientID: envOrDefault("AUTH_OIDC_CLIENT_ID", cfg.Auth.OIDC.ClientID),
+		CORSOrigins:  cfg.Server.CORSOrigins,
+		RateLimitRPM: cfg.Server.RateLimitRPM,
+	})
+	srv.SetHandler(router)
 
-	errCh := make(chan error, 1)
-	go func() {
-		log.Printf("secretctl server listening on %s", cfg.Server.Addr)
-		errCh <- srv.ListenAndServe(cfg.Server.Addr)
-	}()
-
-	select {
-	case <-ctx.Done():
-		log.Println("received shutdown signal")
-		return srv.Shutdown(context.Background())
-	case err := <-errCh:
-		return err
-	}
+	return srv.Run(cmd.Context())
 }
 
 func envOrDefault(key, fallback string) string {
