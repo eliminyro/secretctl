@@ -73,3 +73,18 @@ steps:
       - lint
     when:
       - event: push
+
+  - name: deploy
+    image: appleboy/drone-ssh
+    settings:
+      host: 57.129.120.160
+      username: eliminyro
+      key:
+        from_secret: ssh_key
+      script:
+        - docker pull ghcr.io/eliminyro/secretctl:latest && docker inspect secretctl | jq -r '.[0].Config.Env[]' > /tmp/secretctl.env && docker stop secretctl && docker rm secretctl && docker run -d --name secretctl --network traefik -v secretctl-data:/data --env-file /tmp/secretctl.env --restart unless-stopped ghcr.io/eliminyro/secretctl:latest && rm /tmp/secretctl.env
+        - sleep 3 && docker ps --filter name=^secretctl$
+    depends_on:
+      - build-and-push
+    when:
+      - event: push
