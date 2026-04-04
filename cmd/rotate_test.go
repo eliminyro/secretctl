@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -30,18 +28,18 @@ func TestRotateCmd_RequiresArg(t *testing.T) {
 }
 
 func TestRotateCmd_Output(t *testing.T) {
-	buf := new(bytes.Buffer)
-	cmd := rootCmd
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	cmd.SetArgs([]string{"rotate", "mysecret"})
-	_ = cmd.Execute()
+	setupTestConfigWithProviders(t)
 
-	var result map[string]string
-	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
-		t.Fatalf("expected valid JSON, got: %s", buf.String())
+	cmd := rootCmd
+	cmd.SetArgs([]string{"rotate", "mysecret"})
+	err := cmd.Execute()
+
+	// With an empty store the secret won't exist, so we expect an error.
+	if err == nil {
+		t.Fatal("expected error when rotating nonexistent secret")
 	}
-	if !strings.Contains(result["error"], "store not configured") {
-		t.Fatalf("expected 'store not configured' in output, got: %s", buf.String())
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "secret not found") && !strings.Contains(errMsg, "rotating") {
+		t.Fatalf("expected rotation error message, got: %s", errMsg)
 	}
 }

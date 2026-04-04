@@ -15,6 +15,12 @@ type Config struct {
 	Crypto    CryptoConfig  `yaml:"crypto"`
 	Providers []ProviderRef `yaml:"providers"`
 	Notify    NotifyConfig  `yaml:"notify"`
+	Remote    RemoteConfig  `yaml:"remote"`
+}
+
+type RemoteConfig struct {
+	URL   string `yaml:"url"`
+	Token string `yaml:"token"`
 }
 
 type AuthConfig struct {

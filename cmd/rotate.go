@@ -1,9 +1,10 @@
 package cmd
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 
+	"github.com/eliminyro/secretctl/internal/rotation"
 	"github.com/spf13/cobra"
 )
 
@@ -22,12 +23,24 @@ func init() {
 func runRotate(cmd *cobra.Command, args []string) error {
 	name := args[0]
 
-	// TODO: wire up real store + provider from config
-	out := map[string]string{
-		"error": "store not configured",
-		"name":  name,
+	st, err := loadStore()
+	if err != nil {
+		return fmt.Errorf("loading store: %w", err)
 	}
-	data, _ := json.MarshalIndent(out, "", "  ")
-	_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
+	defer func() { _ = st.Close() }()
+
+	reg, err := loadProviders()
+	if err != nil {
+		return fmt.Errorf("loading providers: %w", err)
+	}
+
+	engine := rotation.NewEngine(st, reg)
+
+	ctx := context.Background()
+	if err := engine.RotateSecret(ctx, name); err != nil {
+		return fmt.Errorf("rotating secret %q: %w", name, err)
+	}
+
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "secret %q rotated successfully\n", name)
 	return nil
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/store"
 )
 
 func TestListCmd_Registration(t *testing.T) {
@@ -21,36 +23,70 @@ func TestListCmd_Registration(t *testing.T) {
 }
 
 func TestListCmd_TableOutput(t *testing.T) {
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name:     "test-secret",
+		Provider: "vault",
+		Path:     "kv/data/test",
+		Value:    []byte("val"),
+		Meta:     map[string]string{},
+	})
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"list"})
-	_ = cmd.Execute()
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 
 	out := buf.String()
 	if !strings.Contains(out, "NAME") {
 		t.Fatalf("expected table header in output, got: %s", out)
 	}
-	if !strings.Contains(out, "store not configured") {
-		t.Fatalf("expected 'store not configured' in output, got: %s", out)
+	if !strings.Contains(out, "test-secret") {
+		t.Fatalf("expected secret name in output, got: %s", out)
+	}
+}
+
+func TestListCmd_EmptyTable(t *testing.T) {
+	setupTestConfig(t)
+
+	buf := new(bytes.Buffer)
+	cmd := rootCmd
+	cmd.SetOut(buf)
+	cmd.SetErr(buf)
+	cmd.SetArgs([]string{"list"})
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	out := buf.String()
+	if !strings.Contains(out, "NAME") {
+		t.Fatalf("expected table header in output, got: %s", out)
 	}
 }
 
 func TestListCmd_JSONOutput(t *testing.T) {
+	setupTestConfig(t)
+
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
 	cmd.SetOut(buf)
 	cmd.SetErr(buf)
 	cmd.SetArgs([]string{"list", "--format", "json"})
-	_ = cmd.Execute()
-
-	var result map[string]interface{}
-	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
-		t.Fatalf("expected valid JSON output, got error: %v\noutput: %s", err, buf.String())
+	err := cmd.Execute()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result["secrets"]; !ok {
-		t.Fatal("expected 'secrets' key in JSON output")
+
+	// The JSON output is an array, not an object with "secrets" key.
+	var result []any
+	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
+		t.Fatalf("expected valid JSON array output, got error: %v\noutput: %s", err, buf.String())
 	}
 }
 
