@@ -33,10 +33,41 @@ func init() {
 func runExec(cmd *cobra.Command, args []string) error {
 	command := strings.Join(args, " ")
 
-	// TODO: initialize real providers from config
-	// For now, use a stub resolver that returns an error for any template
+	reg, err := loadProviders()
+	if err != nil {
+		return fmt.Errorf("initializing providers: %w", err)
+	}
+
 	resolver := func(ctx context.Context, ref template.Ref) (string, error) {
-		return "", fmt.Errorf("no providers configured — provider %q not available (hint: configure providers in config.yaml)", ref.Provider)
+		switch ref.Type {
+		case template.RefVault:
+			p, ok := reg.Get("vault")
+			if !ok {
+				return "", fmt.Errorf("vault provider not configured")
+			}
+			path := ref.Mount + "@" + ref.Path
+			secret, fetchErr := p.Fetch(ctx, path, ref.Field)
+			if fetchErr != nil {
+				return "", fetchErr
+			}
+			return secret.Value, nil
+		case template.RefGCP:
+			p, ok := reg.Get("gcp")
+			if !ok {
+				return "", fmt.Errorf("gcp provider not configured")
+			}
+			path := ref.Secret
+			if ref.Version != "" {
+				path += "/" + ref.Version
+			}
+			secret, fetchErr := p.Fetch(ctx, path, "")
+			if fetchErr != nil {
+				return "", fetchErr
+			}
+			return secret.Value, nil
+		default:
+			return "", fmt.Errorf("unsupported template type %q", ref.Type)
+		}
 	}
 
 	guard := leakguard.DefaultGuard()
