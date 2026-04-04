@@ -28,8 +28,16 @@ type OIDCConfig struct {
 }
 
 type ServerConfig struct {
-	Addr string `yaml:"addr"`
-	DSN  string `yaml:"dsn"`
+	Addr            string `yaml:"addr"`
+	DSN             string `yaml:"dsn"`
+	LogLevel        string `yaml:"log_level"`
+	LogFormat       string `yaml:"log_format"`
+	ShutdownTimeout int    `yaml:"shutdown_timeout"` // seconds, default 30
+	CORSOrigins     string `yaml:"cors_origins"`
+	RateLimitRPM    int    `yaml:"rate_limit_rpm"` // 0 = disabled
+	ReadTimeout     int    `yaml:"read_timeout"`   // seconds, default 10
+	WriteTimeout    int    `yaml:"write_timeout"`  // seconds, default 30
+	IdleTimeout     int    `yaml:"idle_timeout"`   // seconds, default 60
 }
 
 type StoreConfig struct {
@@ -65,7 +73,13 @@ func Defaults() Config {
 	home, _ := os.UserHomeDir()
 	return Config{
 		Server: ServerConfig{
-			Addr: ":8400",
+			Addr:            ":8400",
+			LogLevel:        "info",
+			LogFormat:       "json",
+			ShutdownTimeout: 30,
+			ReadTimeout:     10,
+			WriteTimeout:    30,
+			IdleTimeout:     60,
 		},
 		Store: StoreConfig{
 			LocalPath: filepath.Join(home, ".local", "share", "secretctl", "cache.db"),

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -11,6 +12,12 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/store"
 )
+
+// handlers groups HTTP handlers with their dependencies.
+type handlers struct {
+	store  store.Store
+	logger *slog.Logger
+}
 
 // --- JSON types ---
 
@@ -98,19 +105,21 @@ func recordToResponse(rec *store.SecretRecord) secretResponse {
 
 // --- handlers ---
 
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, healthResponse{Status: "ok"})
 }
 
-func (s *Server) handleGetSecret(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handleGetSecret(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 
-	rec, err := s.store.Get(r.Context(), name)
+	rec, err := h.store.Get(r.Context(), name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "secret not found")
 			return
 		}
+		h.logger.ErrorContext(r.Context(), "get secret failed",
+			"secret", name, "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -118,7 +127,7 @@ func (s *Server) handleGetSecret(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, recordToResponse(rec))
 }
 
-func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handlePutSecret(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 
 	var req putSecretRequest
@@ -140,12 +149,14 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request) {
 		Meta:     req.Meta,
 	}
 
-	version, err := s.store.Put(r.Context(), rec, req.ExpectedVersion)
+	version, err := h.store.Put(r.Context(), rec, req.ExpectedVersion)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, http.StatusConflict, "version conflict")
 			return
 		}
+		h.logger.ErrorContext(r.Context(), "put secret failed",
+			"secret", name, "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -153,15 +164,17 @@ func (s *Server) handlePutSecret(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, putSecretResponse{Version: version})
 }
 
-func (s *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 
-	err := s.store.Delete(r.Context(), name)
+	err := h.store.Delete(r.Context(), name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "secret not found")
 			return
 		}
+		h.logger.ErrorContext(r.Context(), "delete secret failed",
+			"secret", name, "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -169,7 +182,7 @@ func (s *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handleListSecrets(w http.ResponseWriter, r *http.Request) {
 	filter := store.ListFilter{
 		Provider: r.URL.Query().Get("provider"),
 		Prefix:   r.URL.Query().Get("prefix"),
@@ -200,8 +213,9 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request) {
 		filter.Expired = &b
 	}
 
-	recs, err := s.store.List(r.Context(), filter)
+	recs, err := h.store.List(r.Context(), filter)
 	if err != nil {
+		h.logger.ErrorContext(r.Context(), "list secrets failed", "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -214,11 +228,13 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) handleSecretHistory(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handleSecretHistory(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 
-	entries, err := s.store.History(r.Context(), name)
+	entries, err := h.store.History(r.Context(), name)
 	if err != nil {
+		h.logger.ErrorContext(r.Context(), "secret history failed",
+			"secret", name, "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -236,15 +252,17 @@ func (s *Server) handleSecretHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) handleTouchSecret(w http.ResponseWriter, r *http.Request) {
+func (h *handlers) handleTouchSecret(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 
-	err := s.store.Touch(r.Context(), name)
+	err := h.store.Touch(r.Context(), name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "secret not found")
 			return
 		}
+		h.logger.ErrorContext(r.Context(), "touch secret failed",
+			"secret", name, "error", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
