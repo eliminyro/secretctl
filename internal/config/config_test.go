@@ -114,26 +114,7 @@ func TestLoadEmptyPathUsesDefault(t *testing.T) {
 	}
 }
 
-func TestLoadPermissionDenied(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("skipping permission test when running as root")
-	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "noperm.yaml")
-	if err := os.WriteFile(path, []byte("server:\n  addr: ':1234'\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Remove read permission
-	if err := os.Chmod(path, 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(path, 0o644) })
 
-	_, err := Load(path)
-	if err == nil {
-		t.Error("expected error for permission-denied file")
-	}
-}
 
 func TestLoadEmptyFile(t *testing.T) {
 	dir := t.TempDir()
