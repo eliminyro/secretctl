@@ -4,7 +4,7 @@ when:
 
 steps:
   - name: test
-    image: golang:1.24-alpine
+    image: golang:1.25-alpine
     volumes:
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
@@ -12,7 +12,7 @@ steps:
       - go test -v ./...
 
   - name: fmt
-    image: golang:1.24-alpine
+    image: golang:1.25-alpine
     commands:
       - gofmt -l .
       - test -z "$(gofmt -l .)"
