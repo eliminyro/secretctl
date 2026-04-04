@@ -36,7 +36,7 @@ func New(path string, passphrase string) (*Store, error) {
 
 	s := &Store{db: db, passphrase: passphrase}
 	if err := s.migrate(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("running migrations: %w", err)
 	}
 
@@ -81,7 +81,7 @@ func (s *Store) Put(ctx context.Context, rec *store.SecretRecord, expectedVersio
 	if err != nil {
 		return 0, fmt.Errorf("begin tx: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	now := time.Now().UTC()
 	metaJSON, err := json.Marshal(rec.Meta)
@@ -174,7 +174,7 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	res, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE name = ?", name)
 	if err != nil {
@@ -186,7 +186,9 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 	}
 
 	// Also clean history
-	tx.ExecContext(ctx, "DELETE FROM secret_history WHERE name = ?", name)
+	if _, err := tx.ExecContext(ctx, "DELETE FROM secret_history WHERE name = ?", name); err != nil {
+		return fmt.Errorf("delete history: %w", err)
+	}
 
 	return tx.Commit()
 }
@@ -230,7 +232,7 @@ func (s *Store) List(ctx context.Context, filter store.ListFilter) ([]*store.Sec
 	if err != nil {
 		return nil, fmt.Errorf("list: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var recs []*store.SecretRecord
 	for rows.Next() {
@@ -254,7 +256,7 @@ func (s *Store) History(ctx context.Context, name string) ([]store.VersionEntry,
 	if err != nil {
 		return nil, fmt.Errorf("history: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []store.VersionEntry
 	for rows.Next() {
@@ -267,7 +269,9 @@ func (s *Store) History(ctx context.Context, name string) ([]store.VersionEntry,
 		}
 		e.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdStr)
 		if metaJSON != "" && metaJSON != "{}" {
-			json.Unmarshal([]byte(metaJSON), &e.Meta)
+			if err := json.Unmarshal([]byte(metaJSON), &e.Meta); err != nil {
+				return nil, fmt.Errorf("unmarshal meta: %w", err)
+			}
 		}
 		entries = append(entries, e)
 	}
@@ -349,7 +353,7 @@ func (s *Store) ListStale(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var names []string
 	for rows.Next() {
@@ -368,10 +372,12 @@ func (s *Store) PurgeStale(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Delete history for stale secrets
-	tx.ExecContext(ctx, "DELETE FROM secret_history WHERE name IN (SELECT name FROM secrets WHERE stale = 1)")
+	if _, err := tx.ExecContext(ctx, "DELETE FROM secret_history WHERE name IN (SELECT name FROM secrets WHERE stale = 1)"); err != nil {
+		return 0, err
+	}
 
 	res, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE stale = 1")
 	if err != nil {
@@ -417,7 +423,9 @@ func scanRecord(row scanner) (*store.SecretRecord, error) {
 		rec.ExpiresAt = &t
 	}
 	if metaJSON != "" && metaJSON != "{}" {
-		json.Unmarshal([]byte(metaJSON), &rec.Meta)
+		if err := json.Unmarshal([]byte(metaJSON), &rec.Meta); err != nil {
+			return nil, fmt.Errorf("unmarshal meta: %w", err)
+		}
 	}
 
 	return &rec, nil

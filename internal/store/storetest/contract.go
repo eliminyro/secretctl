@@ -222,7 +222,7 @@ func testDeleteThenGet(t *testing.T, factory Factory) {
 	defer cleanup()
 
 	mustPut(t, s, makeRec("temp", "vault", "p", []byte("v")), 0)
-	s.Delete(context.Background(), "temp")
+	_ = s.Delete(context.Background(), "temp")
 
 	_, err := s.Get(context.Background(), "temp")
 	if err != store.ErrNotFound {
@@ -437,7 +437,7 @@ func testHistoryOrderNewestFirst(t *testing.T, factory Factory) {
 	v, _ = s.Put(context.Background(), rec, v)
 
 	rec.Value = []byte("v3")
-	s.Put(context.Background(), rec, v)
+	_, _ = s.Put(context.Background(), rec, v)
 
 	entries, err := s.History(context.Background(), "ordered")
 	if err != nil {
@@ -500,7 +500,7 @@ func testTouchIncrementsVersion(t *testing.T, factory Factory) {
 	mustPut(t, s, makeRec("touch-ver", "vault", "p", []byte("v")), 0)
 
 	before, _ := s.Get(context.Background(), "touch-ver")
-	s.Touch(context.Background(), "touch-ver")
+	_ = s.Touch(context.Background(), "touch-ver")
 	after, _ := s.Get(context.Background(), "touch-ver")
 
 	if after.Version != before.Version+1 {

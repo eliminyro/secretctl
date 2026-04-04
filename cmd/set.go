@@ -62,10 +62,10 @@ func runSet(cmd *cobra.Command, args []string) error {
 			"name":  name,
 		}
 		data, _ := json.MarshalIndent(out, "", "  ")
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 		return nil
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "error: store not configured (secret: %s)\n", name)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "error: store not configured (secret: %s)\n", name)
 	return nil
 }

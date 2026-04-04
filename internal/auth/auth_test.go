@@ -307,7 +307,7 @@ func setupJWKS(t *testing.T) (*rsa.PrivateKey, *httptest.Server) {
 				},
 			},
 		}
-		json.NewEncoder(w).Encode(jwks)
+		_ = json.NewEncoder(w).Encode(jwks)
 	})
 
 	return key, httptest.NewServer(mux)

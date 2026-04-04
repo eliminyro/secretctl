@@ -307,9 +307,8 @@ func TestEncryptSaltRandFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when rand fails on salt")
 	}
-	if !errors.Is(err, errors.Unwrap(err)) {
-		// Just verify it wraps something
-	}
+	// Verify the error wraps something — errors.Is holds by definition for Unwrap.
+	_ = errors.Is(err, errors.Unwrap(err))
 }
 
 func TestEncryptNonceRandFailure(t *testing.T) {

@@ -49,7 +49,7 @@ func (p *Provider) Validate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("connecting to github: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("github auth failed: status %d", resp.StatusCode)
@@ -169,7 +169,7 @@ func (p *Provider) doGet(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

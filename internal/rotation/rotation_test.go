@@ -57,14 +57,14 @@ func newTestStore(t *testing.T) *sqlitestore.Store {
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
 func newRegistry(providers ...provider.Provider) *provider.Registry {
 	reg := provider.NewRegistry()
 	for _, p := range providers {
-		reg.Register(p)
+		_ = reg.Register(p)
 	}
 	return reg
 }

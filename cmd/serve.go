@@ -55,7 +55,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("opening store: %w", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	// Auth config: env vars override config file
 	authCfg := server.AuthConfig{

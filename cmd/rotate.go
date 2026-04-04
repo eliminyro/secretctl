@@ -28,6 +28,6 @@ func runRotate(cmd *cobra.Command, args []string) error {
 		"name":  name,
 	}
 	data, _ := json.MarshalIndent(out, "", "  ")
-	fmt.Fprintln(cmd.OutOrStdout(), string(data))
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 	return nil
 }

@@ -30,11 +30,11 @@ func newTestStore(t *testing.T) (store.Store, func()) {
 
 	// Clean tables before each test for isolation
 	if err := s.Truncate(context.Background()); err != nil {
-		s.Close()
+		_ = s.Close()
 		t.Fatalf("Truncate: %v", err)
 	}
 
-	return s, func() { s.Close() }
+	return s, func() { _ = s.Close() }
 }
 
 // TestContractSuite runs the full shared contract test suite against PostgreSQL.
@@ -52,13 +52,13 @@ func TestMigrationsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first New: %v", err)
 	}
-	s1.Close()
+	_ = s1.Close()
 
 	s2, err := New(context.Background(), d)
 	if err != nil {
 		t.Fatalf("second New: %v", err)
 	}
-	s2.Close()
+	_ = s2.Close()
 }
 
 func TestConcurrentPuts(t *testing.T) {
@@ -99,11 +99,12 @@ func TestConcurrentPuts(t *testing.T) {
 			_, err := s.Put(context.Background(), r, v)
 			mu.Lock()
 			defer mu.Unlock()
-			if err == store.ErrConflict {
+			switch err {
+			case store.ErrConflict:
 				conflicts++
-			} else if err == nil {
+			case nil:
 				wins++
-			} else {
+			default:
 				t.Errorf("worker %d unexpected error: %v", i, err)
 			}
 		}(i)

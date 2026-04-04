@@ -20,12 +20,12 @@ func fakeGitLab(t *testing.T) *httptest.Server {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"username": "testuser"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"username": "testuser"})
 	})
 
 	// Project variable
 	mux.HandleFunc("/api/v4/projects/myproject/variables/DB_PASSWORD", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"key":               "DB_PASSWORD",
 			"value":             "s3cret",
 			"variable_type":     "env_var",
@@ -37,7 +37,7 @@ func fakeGitLab(t *testing.T) *httptest.Server {
 
 	// Group variable
 	mux.HandleFunc("/api/v4/groups/mygroup/variables/DEPLOY_KEY", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"key":               "DEPLOY_KEY",
 			"value":             "deploy-key-value",
 			"variable_type":     "env_var",
@@ -49,7 +49,7 @@ func fakeGitLab(t *testing.T) *httptest.Server {
 
 	// List project variables
 	mux.HandleFunc("/api/v4/projects/myproject/variables", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]map[string]any{
+		_ = json.NewEncoder(w).Encode([]map[string]any{
 			{"key": "DB_PASSWORD"},
 			{"key": "API_TOKEN"},
 		})
@@ -57,7 +57,7 @@ func fakeGitLab(t *testing.T) *httptest.Server {
 
 	// List group variables
 	mux.HandleFunc("/api/v4/groups/mygroup/variables", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]map[string]any{
+		_ = json.NewEncoder(w).Encode([]map[string]any{
 			{"key": "DEPLOY_KEY"},
 		})
 	})
@@ -255,7 +255,7 @@ func TestRevokeNotImplemented(t *testing.T) {
 
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -268,7 +268,7 @@ func TestFetchBadJSON(t *testing.T) {
 
 func TestListBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 

@@ -42,14 +42,14 @@ func TestHealthEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var body healthResponse
-	json.NewDecoder(resp.Body).Decode(&body)
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if body.Status != "ok" {
 		t.Errorf("expected status ok, got %q", body.Status)
 	}
@@ -63,14 +63,14 @@ func TestGetSecret_Found(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var body secretResponse
-	json.NewDecoder(resp.Body).Decode(&body)
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 
 	if body.Name != "db-password" {
 		t.Errorf("expected name db-password, got %q", body.Name)
@@ -90,7 +90,7 @@ func TestGetSecret_NotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", resp.StatusCode)
@@ -115,14 +115,14 @@ func TestPutSecret_Create(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var result putSecretResponse
-	json.NewDecoder(resp.Body).Decode(&result)
+	_ = json.NewDecoder(resp.Body).Decode(&result)
 	if result.Version != 1 {
 		t.Errorf("expected version 1, got %d", result.Version)
 	}
@@ -145,14 +145,14 @@ func TestPutSecret_Update(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var result putSecretResponse
-	json.NewDecoder(resp.Body).Decode(&result)
+	_ = json.NewDecoder(resp.Body).Decode(&result)
 	if result.Version != 2 {
 		t.Errorf("expected version 2, got %d", result.Version)
 	}
@@ -175,7 +175,7 @@ func TestPutSecret_Conflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusConflict {
 		t.Errorf("expected 409, got %d", resp.StatusCode)
@@ -193,7 +193,7 @@ func TestPutSecret_MissingProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d", resp.StatusCode)
@@ -208,7 +208,7 @@ func TestPutSecret_InvalidJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d", resp.StatusCode)
@@ -224,7 +224,7 @@ func TestDeleteSecret_Found(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("expected 204, got %d", resp.StatusCode)
@@ -239,7 +239,7 @@ func TestDeleteSecret_NotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", resp.StatusCode)
@@ -253,14 +253,14 @@ func TestListSecrets_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var body listResponse
-	json.NewDecoder(resp.Body).Decode(&body)
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if len(body.Secrets) != 0 {
 		t.Errorf("expected 0 secrets, got %d", len(body.Secrets))
 	}
@@ -277,10 +277,10 @@ func TestListSecrets_WithFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var body listResponse
-	json.NewDecoder(resp.Body).Decode(&body)
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if len(body.Secrets) != 2 {
 		t.Errorf("expected 2 vault secrets, got %d", len(body.Secrets))
 	}
@@ -290,10 +290,10 @@ func TestListSecrets_WithFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp2.Body.Close()
+	defer func() { _ = resp2.Body.Close() }()
 
 	var body2 listResponse
-	json.NewDecoder(resp2.Body).Decode(&body2)
+	_ = json.NewDecoder(resp2.Body).Decode(&body2)
 	if len(body2.Secrets) != 2 {
 		t.Errorf("expected 2 db/ secrets, got %d", len(body2.Secrets))
 	}
@@ -303,10 +303,10 @@ func TestListSecrets_WithFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp3.Body.Close()
+	defer func() { _ = resp3.Body.Close() }()
 
 	var body3 listResponse
-	json.NewDecoder(resp3.Body).Decode(&body3)
+	_ = json.NewDecoder(resp3.Body).Decode(&body3)
 	if len(body3.Secrets) != 1 {
 		t.Errorf("expected 1 secret, got %d", len(body3.Secrets))
 	}
@@ -330,7 +330,7 @@ func TestListSecrets_InvalidParams(t *testing.T) {
 			if err != nil {
 				t.Fatalf("request: %v", err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Errorf("expected 400, got %d", resp.StatusCode)
 			}
@@ -349,20 +349,20 @@ func TestSecretHistory(t *testing.T) {
 		Path:     "p",
 		Value:    []byte("v2"),
 	}
-	srv.store.Put(context.Background(), rec, 1)
+	_, _ = srv.store.Put(context.Background(), rec, 1)
 
 	resp, err := http.Get(ts.URL + "/api/v1/secrets/versioned/history")
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var body historyResponse
-	json.NewDecoder(resp.Body).Decode(&body)
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if len(body.History) != 2 {
 		t.Errorf("expected 2 versions, got %d", len(body.History))
 	}
@@ -379,14 +379,14 @@ func TestSecretHistory_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 
 	var body historyResponse
-	json.NewDecoder(resp.Body).Decode(&body)
+	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if len(body.History) != 0 {
 		t.Errorf("expected 0, got %d", len(body.History))
 	}
@@ -401,7 +401,7 @@ func TestTouchSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("expected 204, got %d", resp.StatusCode)
@@ -425,7 +425,7 @@ func TestTouchSecret_NotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", resp.StatusCode)

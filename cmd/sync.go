@@ -20,6 +20,6 @@ func init() {
 
 func runSync(cmd *cobra.Command, args []string) error {
 	// TODO: wire up real sync from config
-	fmt.Fprintln(cmd.OutOrStdout(), "error: sync not configured (hint: configure server.addr in config.yaml)")
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "error: sync not configured (hint: configure server.addr in config.yaml)")
 	return nil
 }

@@ -16,7 +16,7 @@ func fakeVault(t *testing.T) *httptest.Server {
 
 	// Health check
 	mux.HandleFunc("/v1/sys/health", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"initialized": true, "sealed": false, "standby": false,
 		})
 	})
@@ -27,7 +27,7 @@ func fakeVault(t *testing.T) *httptest.Server {
 			http.Error(w, "missing token", http.StatusForbidden)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
 					"api_key":     "vault-api-key-123",
@@ -42,7 +42,7 @@ func fakeVault(t *testing.T) *httptest.Server {
 
 	// KV v2 read: nested path
 	mux.HandleFunc("/v1/ansible/data/nested/deep", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
 					"key": "nested-value",
@@ -62,7 +62,7 @@ func fakeVault(t *testing.T) *httptest.Server {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"keys": []string{"common", "nested/"},
 			},
@@ -75,7 +75,7 @@ func fakeVault(t *testing.T) *httptest.Server {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"keys": []string{"deep"},
 			},
@@ -84,7 +84,7 @@ func fakeVault(t *testing.T) *httptest.Server {
 
 	// List mounts: GET /v1/sys/mounts
 	mux.HandleFunc("/v1/sys/mounts", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ansible/": map[string]any{"type": "kv", "options": map[string]any{"version": "2"}},
 			"transit/": map[string]any{"type": "transit"},
 		})
@@ -331,7 +331,7 @@ func TestValidateUnhealthy(t *testing.T) {
 
 func TestFetchNonStringField(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
 					"nested": map[string]any{"a": 1, "b": 2},
@@ -355,7 +355,7 @@ func TestFetchNonStringField(t *testing.T) {
 
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -368,7 +368,7 @@ func TestFetchBadJSON(t *testing.T) {
 
 func TestListBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -381,7 +381,7 @@ func TestListBadJSON(t *testing.T) {
 
 func TestListFieldsBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 

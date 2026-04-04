@@ -37,11 +37,11 @@ func runHistory(cmd *cobra.Command, args []string) error {
 			"versions": []interface{}{},
 		}
 		data, _ := json.MarshalIndent(out, "", "  ")
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 		return nil
 	}
 
-	fmt.Fprintf(cmd.OutOrStdout(), "VERSION  CREATED  META\n")
-	fmt.Fprintf(cmd.OutOrStdout(), "(store not configured for %s)\n", name)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "VERSION  CREATED  META\n")
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "(store not configured for %s)\n", name)
 	return nil
 }

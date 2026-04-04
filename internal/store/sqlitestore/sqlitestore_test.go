@@ -21,7 +21,7 @@ func newTestStore(t *testing.T) (store.Store, func()) {
 		t.Fatalf("New: %v", err)
 	}
 
-	return s, func() { s.Close() }
+	return s, func() { _ = s.Close() }
 }
 
 // TestContractSuite runs the full shared contract test suite against SQLite.
@@ -39,7 +39,7 @@ func TestFileCreated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		t.Error("database file should exist after New")
@@ -65,14 +65,14 @@ func TestPersistenceAcrossReopen(t *testing.T) {
 	if _, err := s1.Put(context.Background(), rec, 0); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	s1.Close()
+	_ = s1.Close()
 
 	// Reopen and read
 	s2, err := New(path, pass)
 	if err != nil {
 		t.Fatalf("New 2: %v", err)
 	}
-	defer s2.Close()
+	defer func() { _ = s2.Close() }()
 
 	got, err := s2.Get(context.Background(), "persistent")
 	if err != nil {
@@ -97,15 +97,15 @@ func TestDifferentPassphrasesAreIndependent(t *testing.T) {
 	rec := &store.SecretRecord{
 		Name: "secret", Provider: "vault", Path: "p", Value: []byte("data"),
 	}
-	s1.Put(context.Background(), rec, 0)
-	s1.Close()
+	_, _ = s1.Put(context.Background(), rec, 0)
+	_ = s1.Close()
 
 	// Reopen with different passphrase — DB is accessible (no SQLCipher)
 	s2, err := New(path, "pass-b")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	defer s2.Close()
+	defer func() { _ = s2.Close() }()
 
 	got, err := s2.Get(context.Background(), "secret")
 	if err != nil {
@@ -125,7 +125,7 @@ func TestEmptyPassphrase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New with empty pass: %v", err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	rec := &store.SecretRecord{
 		Name: "plain", Provider: "vault", Path: "p", Value: []byte("v"),
@@ -228,10 +228,10 @@ func TestPurgeStale(t *testing.T) {
 		rec := &store.SecretRecord{
 			Name: name, Provider: "vault", Path: "p", Value: []byte("v"),
 		}
-		s.Put(context.Background(), rec, 0)
+		_, _ = s.Put(context.Background(), rec, 0)
 	}
 
-	ss.MarkStale(context.Background(), []string{"purge-me"})
+	_ = ss.MarkStale(context.Background(), []string{"purge-me"})
 
 	count, err := ss.PurgeStale(context.Background())
 	if err != nil {
@@ -260,7 +260,7 @@ func TestConcurrentReads(t *testing.T) {
 	rec := &store.SecretRecord{
 		Name: "shared", Provider: "vault", Path: "p", Value: []byte("data"),
 	}
-	s.Put(context.Background(), rec, 0)
+	_, _ = s.Put(context.Background(), rec, 0)
 
 	// Concurrent reads should not deadlock or error
 	const readers = 20

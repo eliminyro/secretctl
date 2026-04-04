@@ -20,7 +20,7 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"login": "testuser"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"login": "testuser"})
 	})
 
 	// Repo secret
@@ -29,7 +29,7 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name":       "MY_SECRET",
 			"created_at": "2024-01-01T00:00:00Z",
 			"updated_at": "2024-06-01T00:00:00Z",
@@ -38,7 +38,7 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 
 	// Org secret
 	mux.HandleFunc("/orgs/myorg/actions/secrets/ORG_SECRET", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name":       "ORG_SECRET",
 			"created_at": "2024-02-01T00:00:00Z",
 			"updated_at": "2024-07-01T00:00:00Z",
@@ -47,7 +47,7 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 
 	// List repo secrets
 	mux.HandleFunc("/repos/myorg/myrepo/actions/secrets", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"secrets": []map[string]any{
 				{"name": "MY_SECRET"},
 				{"name": "ANOTHER_SECRET"},
@@ -57,7 +57,7 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 
 	// List org secrets
 	mux.HandleFunc("/orgs/myorg/actions/secrets", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"secrets": []map[string]any{
 				{"name": "ORG_SECRET"},
 			},
@@ -240,7 +240,7 @@ func TestRevokeNotImplemented(t *testing.T) {
 
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -253,7 +253,7 @@ func TestFetchBadJSON(t *testing.T) {
 
 func TestListBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 

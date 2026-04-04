@@ -133,7 +133,7 @@ func TestTelegramNotifier_Success(t *testing.T) {
 			t.Errorf("decode: %v", err)
 		}
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer srv.Close()
 
@@ -198,7 +198,7 @@ func TestSlackNotifier_Success(t *testing.T) {
 			t.Errorf("decode: %v", err)
 		}
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("ok"))
+		_, _ = w.Write([]byte("ok"))
 	}))
 	defer srv.Close()
 

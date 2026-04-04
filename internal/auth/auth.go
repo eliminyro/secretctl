@@ -90,7 +90,7 @@ func constantTimeEqual(a, b string) bool {
 func unauthorized(w http.ResponseWriter, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnauthorized)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
 // --- JWT validation ---
@@ -220,7 +220,7 @@ func (m *Middleware) refreshKeys(kid string) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetching JWKS: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -272,7 +272,7 @@ func discoverJWKS(issuer string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("discovering OIDC config: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var cfg struct {
 		JWKSURI string `json:"jwks_uri"`

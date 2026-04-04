@@ -16,7 +16,7 @@ func newTestStore(t *testing.T) *sqlitestore.Store {
 	if err != nil {
 		t.Fatalf("creating test store: %v", err)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -39,7 +39,7 @@ func TestServerStartStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("health check: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200, got %d", resp.StatusCode)

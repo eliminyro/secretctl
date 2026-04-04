@@ -42,11 +42,11 @@ func runList(cmd *cobra.Command, args []string) error {
 			"secrets": []interface{}{},
 		}
 		data, _ := json.MarshalIndent(out, "", "  ")
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 		return nil
 	}
 
-	fmt.Fprintln(cmd.OutOrStdout(), "NAME      PROVIDER  PATH  UPDATED")
-	fmt.Fprintln(cmd.OutOrStdout(), "(store not configured)")
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "NAME      PROVIDER  PATH  UPDATED")
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "(store not configured)")
 	return nil
 }

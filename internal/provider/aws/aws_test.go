@@ -24,7 +24,7 @@ func fakeAWS(t *testing.T) *httptest.Server {
 
 		switch target {
 		case "secretsmanager.ListSecrets":
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"SecretList": []map[string]any{
 					{"Name": "prod/api-key"},
 					{"Name": "prod/db-password"},
@@ -42,20 +42,20 @@ func fakeAWS(t *testing.T) *httptest.Server {
 
 			switch req.SecretId {
 			case "prod/api-key":
-				json.NewEncoder(w).Encode(map[string]any{
+				_ = json.NewEncoder(w).Encode(map[string]any{
 					"Name":         "prod/api-key",
 					"SecretString": "my-aws-secret",
 					"VersionId":    "v1-abc-123",
 				})
 			case "prod/json-secret":
-				json.NewEncoder(w).Encode(map[string]any{
+				_ = json.NewEncoder(w).Encode(map[string]any{
 					"Name":         "prod/json-secret",
 					"SecretString": `{"username":"admin","password":"s3cret"}`,
 					"VersionId":    "v2-def-456",
 				})
 			default:
 				w.WriteHeader(http.StatusBadRequest)
-				json.NewEncoder(w).Encode(map[string]any{
+				_ = json.NewEncoder(w).Encode(map[string]any{
 					"__type":  "ResourceNotFoundException",
 					"Message": "secret not found",
 				})
@@ -202,7 +202,7 @@ func TestList(t *testing.T) {
 
 func TestListBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -231,7 +231,7 @@ func TestRevokeNotImplemented(t *testing.T) {
 
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 

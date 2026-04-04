@@ -21,7 +21,7 @@ func fakeGCP(t *testing.T) *httptest.Server {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"secrets": []map[string]any{
 				{
 					"name":   "projects/my-project/secrets/api-key",
@@ -41,7 +41,7 @@ func fakeGCP(t *testing.T) *httptest.Server {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name": "projects/my-project/secrets/api-key/versions/1",
 			"payload": map[string]any{
 				"data": base64.StdEncoding.EncodeToString([]byte("my-secret-value")),
@@ -51,7 +51,7 @@ func fakeGCP(t *testing.T) *httptest.Server {
 
 	// Access secret with specific version
 	mux.HandleFunc("/v1/projects/my-project/secrets/api-key/versions/3:access", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name": "projects/my-project/secrets/api-key/versions/3",
 			"payload": map[string]any{
 				"data": base64.StdEncoding.EncodeToString([]byte("version-3-value")),
@@ -62,7 +62,7 @@ func fakeGCP(t *testing.T) *httptest.Server {
 	// Access secret that contains JSON (for field extraction)
 	mux.HandleFunc("/v1/projects/my-project/secrets/json-secret/versions/latest:access", func(w http.ResponseWriter, r *http.Request) {
 		jsonPayload := `{"username":"admin","password":"s3cret"}`
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name": "projects/my-project/secrets/json-secret/versions/1",
 			"payload": map[string]any{
 				"data": base64.StdEncoding.EncodeToString([]byte(jsonPayload)),
@@ -258,7 +258,7 @@ func TestList(t *testing.T) {
 
 func TestListBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -287,7 +287,7 @@ func TestRevokeNotImplemented(t *testing.T) {
 
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 
@@ -300,7 +300,7 @@ func TestFetchBadJSON(t *testing.T) {
 
 func TestFetchBadBase64(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name": "test",
 			"payload": map[string]any{
 				"data": "!!!not-base64!!!",

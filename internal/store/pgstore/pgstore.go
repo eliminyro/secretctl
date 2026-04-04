@@ -77,7 +77,7 @@ func (s *Store) Put(ctx context.Context, rec *store.SecretRecord, expectedVersio
 	if err != nil {
 		return 0, fmt.Errorf("begin tx: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	now := time.Now().UTC()
 	metaJSON, err := json.Marshal(rec.Meta)
@@ -168,7 +168,9 @@ func (s *Store) Get(ctx context.Context, name string) (*store.SecretRecord, erro
 	}
 
 	if len(metaJSON) > 0 {
-		json.Unmarshal(metaJSON, &rec.Meta)
+		if err := json.Unmarshal(metaJSON, &rec.Meta); err != nil {
+			return nil, fmt.Errorf("unmarshal meta: %w", err)
+		}
 	}
 
 	return &rec, nil
@@ -179,7 +181,7 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	ct, err := tx.Exec(ctx, "DELETE FROM secrets WHERE name = $1", name)
 	if err != nil {
@@ -189,7 +191,9 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 		return store.ErrNotFound
 	}
 
-	tx.Exec(ctx, "DELETE FROM secret_history WHERE name = $1", name)
+	if _, err := tx.Exec(ctx, "DELETE FROM secret_history WHERE name = $1", name); err != nil {
+		return fmt.Errorf("delete history: %w", err)
+	}
 
 	return tx.Commit(ctx)
 }
@@ -235,7 +239,6 @@ func (s *Store) List(ctx context.Context, filter store.ListFilter) ([]*store.Sec
 	if filter.Offset > 0 {
 		query += fmt.Sprintf(" OFFSET $%d", argN)
 		args = append(args, filter.Offset)
-		argN++
 	}
 
 	rows, err := s.pool.Query(ctx, query, args...)
@@ -253,7 +256,9 @@ func (s *Store) List(ctx context.Context, filter store.ListFilter) ([]*store.Sec
 			return nil, fmt.Errorf("scan: %w", err)
 		}
 		if len(metaJSON) > 0 {
-			json.Unmarshal(metaJSON, &rec.Meta)
+			if err := json.Unmarshal(metaJSON, &rec.Meta); err != nil {
+				return nil, fmt.Errorf("unmarshal meta: %w", err)
+			}
 		}
 		recs = append(recs, &rec)
 	}
@@ -282,7 +287,9 @@ func (s *Store) History(ctx context.Context, name string) ([]store.VersionEntry,
 			return nil, fmt.Errorf("scan history: %w", err)
 		}
 		if len(metaJSON) > 0 {
-			json.Unmarshal(metaJSON, &e.Meta)
+			if err := json.Unmarshal(metaJSON, &e.Meta); err != nil {
+				return nil, fmt.Errorf("unmarshal meta: %w", err)
+			}
 		}
 		entries = append(entries, e)
 	}

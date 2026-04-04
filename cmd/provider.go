@@ -47,12 +47,12 @@ func runProviderList(cmd *cobra.Command, args []string) error {
 			"providers": []interface{}{},
 		}
 		data, _ := json.MarshalIndent(out, "", "  ")
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(data))
 		return nil
 	}
 
-	fmt.Fprintln(cmd.OutOrStdout(), "NAME  TYPE  STATUS")
-	fmt.Fprintln(cmd.OutOrStdout(), "(no providers configured)")
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "NAME  TYPE  STATUS")
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "(no providers configured)")
 	return nil
 }
 
@@ -60,6 +60,6 @@ func runProviderValidate(cmd *cobra.Command, args []string) error {
 	name := args[0]
 
 	// TODO: wire up real provider registry from config
-	fmt.Fprintf(cmd.OutOrStdout(), "error: provider %q not configured\n", name)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "error: provider %q not configured\n", name)
 	return nil
 }

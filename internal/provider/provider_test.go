@@ -41,7 +41,7 @@ func TestRegistryRegisterAndGet(t *testing.T) {
 
 func TestRegistryDuplicate(t *testing.T) {
 	r := NewRegistry()
-	r.Register(&stub{name: "vault"})
+	_ = r.Register(&stub{name: "vault"})
 
 	err := r.Register(&stub{name: "vault"})
 	if err == nil {
@@ -60,8 +60,8 @@ func TestRegistryGetMissing(t *testing.T) {
 
 func TestRegistryList(t *testing.T) {
 	r := NewRegistry()
-	r.Register(&stub{name: "vault"})
-	r.Register(&stub{name: "gcp"})
+	_ = r.Register(&stub{name: "vault"})
+	_ = r.Register(&stub{name: "gcp"})
 
 	names := r.List()
 	if len(names) != 2 {

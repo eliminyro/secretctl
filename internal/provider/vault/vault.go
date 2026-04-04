@@ -46,7 +46,7 @@ func (p *Provider) Validate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("connecting to vault at %s: %w", p.addr, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
 		return fmt.Errorf("vault unhealthy: status %d", resp.StatusCode)
@@ -134,7 +134,7 @@ func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry,
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("listing %s: status %d", path, resp.StatusCode)
@@ -210,7 +210,7 @@ func (p *Provider) doGet(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
