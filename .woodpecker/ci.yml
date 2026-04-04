@@ -1,0 +1,61 @@
+when:
+  - event: [push, pull_request]
+    branch: master
+
+steps:
+  - name: test
+    image: golang:1.24-alpine
+    volumes:
+      - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
+      - /tmp/secretctl-ci/go-mod:/go/pkg/mod
+    commands:
+      - go test -v ./...
+
+  - name: fmt
+    image: golang:1.24-alpine
+    commands:
+      - gofmt -l .
+      - test -z "$(gofmt -l .)"
+    depends_on: []
+
+  - name: lint
+    image: golangci/golangci-lint:v2.1-alpine
+    volumes:
+      - /tmp/secretctl-ci/lint-cache:/root/.cache/golangci-lint
+      - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
+      - /tmp/secretctl-ci/go-mod:/go/pkg/mod
+    commands:
+      - golangci-lint run
+    depends_on: []
+
+  - name: auto-merge
+    image: curlimages/curl
+    environment:
+      GH_TOKEN:
+        from_secret: gh_repo_token
+    commands:
+      - 'curl -sf -X PUT -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$CI_REPO/pulls/$CI_COMMIT_PULL_REQUEST/merge" -d "{\"merge_method\":\"squash\"}"'
+    depends_on:
+      - test
+      - fmt
+      - lint
+    when:
+      - event: pull_request
+
+  - name: build-and-push
+    image: docker:27
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      GHCR_TOKEN:
+        from_secret: ghcr_token
+    commands:
+      - echo "$GHCR_TOKEN" | docker login ghcr.io -u eliminyro --password-stdin
+      - docker buildx create --name ci-builder --driver docker-container --use 2>/dev/null || true
+      - docker buildx build --builder ci-builder --cache-from type=registry,ref=ghcr.io/eliminyro/secretctl:latest --cache-to type=inline --build-arg BUILD_COMMIT=${CI_COMMIT_SHA:-unknown} --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -t ghcr.io/eliminyro/secretctl:latest --push .
+    depends_on:
+      - test
+      - fmt
+      - lint
+    when:
+      - event: push
