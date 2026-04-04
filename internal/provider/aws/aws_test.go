@@ -1,0 +1,302 @@
+package aws
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeAWS sets up a test HTTP server that mimics AWS Secrets Manager endpoints.
+func fakeAWS(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		target := r.Header.Get("X-Amz-Target")
+
+		switch target {
+		case "secretsmanager.ListSecrets":
+			json.NewEncoder(w).Encode(map[string]any{
+				"SecretList": []map[string]any{
+					{"Name": "prod/api-key"},
+					{"Name": "prod/db-password"},
+				},
+			})
+
+		case "secretsmanager.GetSecretValue":
+			var req struct {
+				SecretId string `json:"SecretId"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+
+			switch req.SecretId {
+			case "prod/api-key":
+				json.NewEncoder(w).Encode(map[string]any{
+					"Name":         "prod/api-key",
+					"SecretString": "my-aws-secret",
+					"VersionId":    "v1-abc-123",
+				})
+			case "prod/json-secret":
+				json.NewEncoder(w).Encode(map[string]any{
+					"Name":         "prod/json-secret",
+					"SecretString": `{"username":"admin","password":"s3cret"}`,
+					"VersionId":    "v2-def-456",
+				})
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]any{
+					"__type":  "ResourceNotFoundException",
+					"Message": "secret not found",
+				})
+			}
+
+		default:
+			http.Error(w, "unknown target: "+target, http.StatusBadRequest)
+		}
+	}))
+}
+
+func TestName(t *testing.T) {
+	p := New("us-east-1", "AKID", "secret")
+	if p.Name() != "aws" {
+		t.Errorf("expected name=aws, got %s", p.Name())
+	}
+}
+
+func TestValidateSuccess(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	if err := p.Validate(context.Background()); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+}
+
+func TestValidateEmptyCredentials(t *testing.T) {
+	p := New("us-east-1", "", "")
+	err := p.Validate(context.Background())
+	if err == nil {
+		t.Error("expected error for empty credentials")
+	}
+}
+
+func TestValidateEmptyRegion(t *testing.T) {
+	p := New("", "AKID", "secret")
+	err := p.Validate(context.Background())
+	if err == nil {
+		t.Error("expected error for empty region")
+	}
+}
+
+func TestFetchPlaintext(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	secret, err := p.Fetch(context.Background(), "prod/api-key", "")
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+
+	if secret.Value != "my-aws-secret" {
+		t.Errorf("expected my-aws-secret, got %s", secret.Value)
+	}
+	if secret.Version != "v1-abc-123" {
+		t.Errorf("expected version v1-abc-123, got %s", secret.Version)
+	}
+	if secret.Name != "prod/api-key" {
+		t.Errorf("expected name prod/api-key, got %s", secret.Name)
+	}
+}
+
+func TestFetchJSONField(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	secret, err := p.Fetch(context.Background(), "prod/json-secret", "password")
+	if err != nil {
+		t.Fatalf("Fetch field: %v", err)
+	}
+
+	if secret.Value != "s3cret" {
+		t.Errorf("expected s3cret, got %s", secret.Value)
+	}
+}
+
+func TestFetchJSONMissingField(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	_, err := p.Fetch(context.Background(), "prod/json-secret", "nonexistent")
+	if err == nil {
+		t.Error("expected error for missing field")
+	}
+}
+
+func TestFetchFieldFromNonJSON(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	_, err := p.Fetch(context.Background(), "prod/api-key", "somefield")
+	if err == nil {
+		t.Error("expected error for field extraction from non-JSON secret")
+	}
+}
+
+func TestFetchNonexistent(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	_, err := p.Fetch(context.Background(), "nonexistent", "")
+	if err == nil {
+		t.Error("expected error for nonexistent secret")
+	}
+}
+
+func TestFetchEmptyName(t *testing.T) {
+	p := New("us-east-1", "AKID", "secret")
+	_, err := p.Fetch(context.Background(), "", "")
+	if err == nil {
+		t.Error("expected error for empty secret name")
+	}
+}
+
+func TestList(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	entries, err := p.List(context.Background(), "")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries, got %d", len(entries))
+	}
+
+	names := map[string]bool{}
+	for _, e := range entries {
+		names[e.Name] = true
+	}
+	if !names["prod/api-key"] || !names["prod/db-password"] {
+		t.Errorf("expected prod/api-key and prod/db-password, got %v", names)
+	}
+}
+
+func TestListBadJSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("not json"))
+	}))
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	_, err := p.List(context.Background(), "")
+	if err == nil {
+		t.Error("expected error for bad JSON in list response")
+	}
+}
+
+func TestRotateNotImplemented(t *testing.T) {
+	p := New("us-east-1", "AKID", "secret")
+	_, err := p.Rotate(context.Background(), "secret")
+	if err == nil {
+		t.Error("expected not-implemented error for Rotate")
+	}
+}
+
+func TestRevokeNotImplemented(t *testing.T) {
+	p := New("us-east-1", "AKID", "secret")
+	err := p.Revoke(context.Background(), "secret")
+	if err == nil {
+		t.Error("expected not-implemented error for Revoke")
+	}
+}
+
+func TestFetchBadJSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("not json"))
+	}))
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	_, err := p.Fetch(context.Background(), "secret", "")
+	if err == nil {
+		t.Error("expected error for bad JSON response")
+	}
+}
+
+func TestFetchCancelledContext(t *testing.T) {
+	srv := fakeAWS(t)
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := p.Fetch(ctx, "prod/api-key", "")
+	if err == nil {
+		t.Error("expected error for cancelled context")
+	}
+}
+
+func TestSignRequest(t *testing.T) {
+	// Verify that signRequest doesn't panic and produces an Authorization header
+	p := New("us-east-1", "AKID", "secret-key")
+	req, _ := http.NewRequest("POST", "https://secretsmanager.us-east-1.amazonaws.com", nil)
+	req.Header.Set("Content-Type", "application/x-amz-json-1.1")
+	req.Header.Set("X-Amz-Target", "secretsmanager.ListSecrets")
+	req.Header.Set("X-Amz-Date", "20260101T000000Z")
+	req.Header.Set("Host", "secretsmanager.us-east-1.amazonaws.com")
+
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	p.signRequest(req, "{}", now)
+
+	auth := req.Header.Get("Authorization")
+	if auth == "" {
+		t.Error("expected Authorization header to be set")
+	}
+	if !strings.Contains(auth, "AWS4-HMAC-SHA256") {
+		t.Errorf("expected AWS4-HMAC-SHA256 in Authorization, got %s", auth)
+	}
+	if !strings.Contains(auth, "AKID") {
+		t.Errorf("expected access key ID in Authorization, got %s", auth)
+	}
+}
+
+func TestEndpoint(t *testing.T) {
+	p := New("us-west-2", "AKID", "secret")
+	expected := "https://secretsmanager.us-west-2.amazonaws.com"
+	if p.endpoint() != expected {
+		t.Errorf("expected %s, got %s", expected, p.endpoint())
+	}
+
+	p2 := NewWithBaseURL("us-east-1", "AKID", "secret", "http://localhost:8080")
+	if p2.endpoint() != "http://localhost:8080" {
+		t.Errorf("expected http://localhost:8080, got %s", p2.endpoint())
+	}
+}
+
+func TestValidateUnreachable(t *testing.T) {
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", "http://127.0.0.1:1")
+	err := p.Validate(context.Background())
+	if err == nil {
+		t.Error("expected error for unreachable endpoint")
+	}
+}
