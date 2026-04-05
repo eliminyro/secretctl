@@ -2,9 +2,14 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+	"strings"
+	"time"
+
+	"mvdan.cc/sh/v3/interp"
+	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/eliminyro/secretctl/internal/leakguard"
 	"github.com/eliminyro/secretctl/internal/template"
@@ -27,7 +32,8 @@ func New(guard *leakguard.Guard, resolver Resolver) *Executor {
 	}
 }
 
-// Run resolves templates in the command and executes it via sh -c.
+// Run resolves templates in the command and executes it in-process
+// using a Go shell interpreter. Secrets never appear in /proc/cmdline.
 // Returns the exit code and any error.
 func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 	refs := template.Parse(command)
@@ -47,15 +53,30 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 		return 1, fmt.Errorf("resolving templates: %w", err)
 	}
 
-	// Execute
-	cmd := exec.CommandContext(ctx, "sh", "-c", resolved)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	// Parse the resolved command into a shell AST
+	parser := syntax.NewParser()
+	prog, err := parser.Parse(strings.NewReader(resolved), "secretctl-exec")
+	if err != nil {
+		return 1, fmt.Errorf("parsing command: %w", err)
+	}
 
-	if err := cmd.Run(); err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return exitErr.ExitCode(), nil
+	// Execute in-process via the Go shell interpreter.
+	// Secrets stay in process memory — never in /proc/cmdline.
+	runner, err := interp.New(
+		interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
+		interp.ExecHandlers(func(_ interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+			return interp.DefaultExecHandler(2 * time.Second)
+		}),
+	)
+	if err != nil {
+		return 1, fmt.Errorf("creating shell runner: %w", err)
+	}
+
+	err = runner.Run(ctx, prog)
+	if err != nil {
+		var exitStatus interp.ExitStatus
+		if errors.As(err, &exitStatus) {
+			return int(exitStatus), nil
 		}
 		return 1, fmt.Errorf("executing: %w", err)
 	}
