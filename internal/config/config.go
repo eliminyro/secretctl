@@ -34,17 +34,23 @@ type OIDCConfig struct {
 }
 
 type ServerConfig struct {
-	Addr            string `yaml:"addr"`
-	DSN             string `yaml:"dsn"`
-	DBBackend       string `yaml:"db_backend"` // "sqlite" or "postgres"
-	LogLevel        string `yaml:"log_level"`
-	LogFormat       string `yaml:"log_format"`
-	ShutdownTimeout int    `yaml:"shutdown_timeout"` // seconds, default 30
-	CORSOrigins     string `yaml:"cors_origins"`
-	RateLimitRPM    int    `yaml:"rate_limit_rpm"` // 0 = disabled
-	ReadTimeout     int    `yaml:"read_timeout"`   // seconds, default 10
-	WriteTimeout    int    `yaml:"write_timeout"`  // seconds, default 30
-	IdleTimeout     int    `yaml:"idle_timeout"`   // seconds, default 60
+	Addr            string     `yaml:"addr"`
+	DSN             string     `yaml:"dsn"`
+	DBBackend       string     `yaml:"db_backend"` // "sqlite" or "postgres"
+	MTLS            MTLSConfig `yaml:"mtls"`
+	LogLevel        string     `yaml:"log_level"`
+	LogFormat       string     `yaml:"log_format"`
+	ShutdownTimeout int        `yaml:"shutdown_timeout"` // seconds, default 30
+	CORSOrigins     string     `yaml:"cors_origins"`
+	RateLimitRPM    int        `yaml:"rate_limit_rpm"` // 0 = disabled
+	ReadTimeout     int        `yaml:"read_timeout"`   // seconds, default 10
+	WriteTimeout    int        `yaml:"write_timeout"`  // seconds, default 30
+	IdleTimeout     int        `yaml:"idle_timeout"`   // seconds, default 60
+}
+
+type MTLSConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	CertsDir string `yaml:"certs_dir"`
 }
 
 type StoreConfig struct {
@@ -87,6 +93,9 @@ func Defaults() Config {
 			ReadTimeout:     10,
 			WriteTimeout:    30,
 			IdleTimeout:     60,
+			MTLS: MTLSConfig{
+				CertsDir: "/config/certs",
+			},
 		},
 		Store: StoreConfig{
 			LocalPath: filepath.Join(home, ".local", "share", "secretctl", "cache.db"),
