@@ -11,7 +11,7 @@ import (
 func TestEnsurePKI_GeneratesAllFiles(t *testing.T) {
 	dir := t.TempDir()
 
-	files, err := EnsurePKI(dir, []string{"localhost", "testhost"})
+	files, err := EnsurePKI(dir, []string{"localhost", "testhost"}, "testuser")
 	if err != nil {
 		t.Fatalf("EnsurePKI: %v", err)
 	}
@@ -30,14 +30,14 @@ func TestEnsurePKI_GeneratesAllFiles(t *testing.T) {
 func TestEnsurePKI_Idempotent(t *testing.T) {
 	dir := t.TempDir()
 
-	files1, err := EnsurePKI(dir, []string{"localhost", "testhost"})
+	files1, err := EnsurePKI(dir, []string{"localhost", "testhost"}, "testuser")
 	if err != nil {
 		t.Fatalf("first call: %v", err)
 	}
 
 	stat1, _ := os.Stat(files1.CACert)
 
-	files2, err := EnsurePKI(dir, []string{"localhost", "testhost"})
+	files2, err := EnsurePKI(dir, []string{"localhost", "testhost"}, "testuser")
 	if err != nil {
 		t.Fatalf("second call: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestEnsurePKI_Idempotent(t *testing.T) {
 func TestEnsurePKI_ValidCertChain(t *testing.T) {
 	dir := t.TempDir()
 
-	files, err := EnsurePKI(dir, []string{"localhost", "testhost"})
+	files, err := EnsurePKI(dir, []string{"localhost", "testhost"}, "testuser")
 	if err != nil {
 		t.Fatalf("EnsurePKI: %v", err)
 	}
