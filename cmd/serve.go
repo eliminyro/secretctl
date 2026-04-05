@@ -116,12 +116,10 @@ func openStore(ctx context.Context, cfg config.Config) (store.Store, error) {
 			return nil, fmt.Errorf("postgres backend requires a DSN (set server.dsn, --dsn, or DATABASE_URL)")
 		}
 		if cfg.Server.MTLS.Enabled {
-			files, err := pki.EnsurePKI(cfg.Server.MTLS.CertsDir)
-			if err != nil {
-				return nil, fmt.Errorf("setting up mTLS: %w", err)
-			}
-			if err := pki.WritePGConfigs(cfg.Server.MTLS.CertsDir, cfg.Server.MTLS.CertsDir); err != nil {
-				return nil, fmt.Errorf("writing PG configs: %w", err)
+			files := &pki.Files{
+				CACert:     cfg.Server.MTLS.CertsDir + "/ca.crt",
+				ClientCert: cfg.Server.MTLS.CertsDir + "/client.crt",
+				ClientKey:  cfg.Server.MTLS.CertsDir + "/client.key",
 			}
 			dsn = appendSSLParams(dsn, files)
 		}

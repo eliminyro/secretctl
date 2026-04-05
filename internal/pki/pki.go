@@ -81,6 +81,72 @@ func EnsurePKI(dir string) (*Files, error) {
 	return files, nil
 }
 
+// RotateCerts regenerates server and client certs using the existing CA.
+// The CA cert/key must already exist in dir.
+func RotateCerts(dir string) (*Files, error) {
+	files := &Files{
+		CACert:     filepath.Join(dir, "ca.crt"),
+		CAKey:      filepath.Join(dir, "ca.key"),
+		ServerCert: filepath.Join(dir, "server.crt"),
+		ServerKey:  filepath.Join(dir, "server.key"),
+		ClientCert: filepath.Join(dir, "client.crt"),
+		ClientKey:  filepath.Join(dir, "client.key"),
+	}
+
+	caKey, caCert, err := loadCA(files.CAKey, files.CACert)
+	if err != nil {
+		return nil, fmt.Errorf("loading CA: %w", err)
+	}
+
+	serverKey, serverCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-postgres", true)
+	if err != nil {
+		return nil, fmt.Errorf("generating server cert: %w", err)
+	}
+	if err := writeKeyPair(files.ServerCert, serverCertPEM, files.ServerKey, serverKey); err != nil {
+		return nil, fmt.Errorf("writing server cert: %w", err)
+	}
+
+	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false)
+	if err != nil {
+		return nil, fmt.Errorf("generating client cert: %w", err)
+	}
+	if err := writeKeyPair(files.ClientCert, clientCertPEM, files.ClientKey, clientKey); err != nil {
+		return nil, fmt.Errorf("writing client cert: %w", err)
+	}
+
+	return files, nil
+}
+
+func loadCA(keyPath, certPath string) (*ecdsa.PrivateKey, *x509.Certificate, error) {
+	keyPEM, err := os.ReadFile(keyPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading CA key: %w", err)
+	}
+	block, _ := pem.Decode(keyPEM)
+	if block == nil {
+		return nil, nil, fmt.Errorf("no PEM block in CA key")
+	}
+	key, err := x509.ParseECPrivateKey(block.Bytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parsing CA key: %w", err)
+	}
+
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading CA cert: %w", err)
+	}
+	certBlock, _ := pem.Decode(certPEM)
+	if certBlock == nil {
+		return nil, nil, fmt.Errorf("no PEM block in CA cert")
+	}
+	cert, err := x509.ParseCertificate(certBlock.Bytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parsing CA cert: %w", err)
+	}
+
+	return key, cert, nil
+}
+
 func generateCA() (*ecdsa.PrivateKey, *x509.Certificate, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
