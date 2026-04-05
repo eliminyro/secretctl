@@ -223,6 +223,9 @@ func generateSignedCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn st
 	return key, certPEM, nil
 }
 
+// postgresGID is the default GID for the postgres user in official PG images.
+const postgresGID = 70
+
 func writeKeyPair(certPath string, certPEM []byte, keyPath string, key *ecdsa.PrivateKey, keyPerm os.FileMode) error {
 	if err := os.WriteFile(certPath, certPEM, certFilePermissions); err != nil {
 		return fmt.Errorf("writing cert: %w", err)
@@ -236,6 +239,12 @@ func writeKeyPair(certPath string, certPEM []byte, keyPath string, key *ecdsa.Pr
 
 	if err := os.WriteFile(keyPath, keyPEM, keyPerm); err != nil {
 		return fmt.Errorf("writing key: %w", err)
+	}
+
+	// If group-readable, chown to postgres GID so PG can read it.
+	// Best-effort: fails silently on non-Linux or non-root.
+	if keyPerm&0040 != 0 {
+		_ = os.Chown(keyPath, -1, postgresGID)
 	}
 
 	return nil
