@@ -10,7 +10,6 @@ import (
 	"syscall"
 
 	"github.com/eliminyro/secretctl/internal/memguard"
-	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/template"
 	"github.com/spf13/cobra"
 )
@@ -57,43 +56,14 @@ func runSSH(cmd *cobra.Command, args []string) error {
 
 	ctx := cmd.Context()
 	ref := refs[0]
-	var secret *provider.Secret
 
-	switch ref.Type {
-	case template.RefVault:
-		p, ok := reg.Get("vault")
-		if !ok {
-			return fmt.Errorf("vault provider not configured")
-		}
-		var fetchErr error
-		secret, fetchErr = p.Fetch(ctx, provider.FetchRequest{
-			Path:  ref.Mount + "@" + ref.Path,
-			Field: ref.Field,
-		})
-		if fetchErr != nil {
-			return fmt.Errorf("fetching key: %w", fetchErr)
-		}
-	case template.RefGCP:
-		p, ok := reg.Get("gcp")
-		if !ok {
-			return fmt.Errorf("gcp provider not configured")
-		}
-		var fetchErr error
-		secret, fetchErr = p.Fetch(ctx, provider.FetchRequest{
-			Path:    ref.Secret,
-			Project: ref.Project,
-			Version: ref.Version,
-		})
-		if fetchErr != nil {
-			return fmt.Errorf("fetching key: %w", fetchErr)
-		}
-	default:
-		return fmt.Errorf("unsupported template type %q", ref.Type)
+	keyValue, err := resolveRef(ctx, reg, ref)
+	if err != nil {
+		return fmt.Errorf("fetching key: %w", err)
 	}
 
 	// Protect the key in memory: mlock + explicit zeroing on destroy
-	key := memguard.NewFromString(secret.Value)
-	secret.Value = "" // clear the provider's copy
+	key := memguard.NewFromString(keyValue)
 	defer key.Destroy()
 
 	// Create FIFO in a private directory (0700) to prevent race conditions

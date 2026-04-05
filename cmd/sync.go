@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/store/httpstore"
 	"github.com/eliminyro/secretctl/internal/sync"
 	"github.com/spf13/cobra"
@@ -23,7 +22,7 @@ func init() {
 }
 
 func runSync(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load(cfgFile)
+	cfg, err := loadConfig()
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
 	}
@@ -32,7 +31,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("remote URL not configured (set remote.url in config)")
 	}
 
-	local, err := loadLocalStore()
+	local, err := loadLocalStoreFromConfig(cfg)
 	if err != nil {
 		return fmt.Errorf("loading local store: %w", err)
 	}

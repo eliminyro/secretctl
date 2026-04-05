@@ -8,12 +8,10 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/executor"
 	"github.com/eliminyro/secretctl/internal/leakguard"
-	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/template"
 	"github.com/spf13/cobra"
 )
 
-var execDebug bool
 var execUnsafe bool
 
 var execCmd = &cobra.Command{
@@ -31,16 +29,9 @@ Examples:
 }
 
 func init() {
-	execCmd.Flags().BoolVar(&execDebug, "debug", false, "print debug info (template parsing, provider calls — no secret values)")
 	execCmd.Flags().BoolVar(&execUnsafe, "unsafe", false, "bypass leak guard")
 	_ = execCmd.Flags().MarkHidden("unsafe")
 	rootCmd.AddCommand(execCmd)
-}
-
-func debugf(format string, a ...any) {
-	if execDebug {
-		fmt.Fprintf(os.Stderr, "[secretctl debug] "+format+"\n", a...)
-	}
 }
 
 const shellMetachars = " \t'\"\\$`!(){}|&;<>*?[]#~"
@@ -80,41 +71,14 @@ func runExec(cmd *cobra.Command, args []string) error {
 	}
 
 	resolver := func(ctx context.Context, ref template.Ref) (string, error) {
-		switch ref.Type {
-		case template.RefVault:
-			p, ok := reg.Get("vault")
-			if !ok {
-				return "", fmt.Errorf("vault provider not configured")
-			}
-			path := ref.Mount + "@" + ref.Path
-			debugf("vault fetch: path=%q field=%q", path, ref.Field)
-			secret, fetchErr := p.Fetch(ctx, provider.FetchRequest{Path: path, Field: ref.Field})
-			if fetchErr != nil {
-				debugf("vault fetch error: %v", fetchErr)
-				return "", fetchErr
-			}
-			debugf("vault fetch ok: version=%s value_len=%d", secret.Version, len(secret.Value))
-			return secret.Value, nil
-		case template.RefGCP:
-			p, ok := reg.Get("gcp")
-			if !ok {
-				return "", fmt.Errorf("gcp provider not configured")
-			}
-			debugf("gcp fetch: project=%q secret=%q version=%q", ref.Project, ref.Secret, ref.Version)
-			secret, fetchErr := p.Fetch(ctx, provider.FetchRequest{
-				Path:    ref.Secret,
-				Project: ref.Project,
-				Version: ref.Version,
-			})
-			if fetchErr != nil {
-				debugf("gcp fetch error: %v", fetchErr)
-				return "", fetchErr
-			}
-			debugf("gcp fetch ok: value_len=%d", len(secret.Value))
-			return secret.Value, nil
-		default:
-			return "", fmt.Errorf("unsupported template type %q", ref.Type)
+		debugf("%s fetch: ref=%+v", ref.Type, ref)
+		val, err := resolveRef(ctx, reg, ref)
+		if err != nil {
+			debugf("%s fetch error: %v", ref.Type, err)
+			return "", err
 		}
+		debugf("%s fetch ok: value_len=%d", ref.Type, len(val))
+		return val, nil
 	}
 
 	var guard *leakguard.Guard
@@ -127,7 +91,7 @@ func runExec(cmd *cobra.Command, args []string) error {
 	exec := executor.New(guard, resolver)
 
 	// Debug: show resolved command with secrets masked
-	if execDebug {
+	if debug {
 		masked := command
 		for _, ref := range refs {
 			resolved, _ := template.Resolve(ref.Raw, func(r template.Ref) (string, error) {
