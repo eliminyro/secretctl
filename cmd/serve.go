@@ -13,6 +13,7 @@ import (
 	"github.com/eliminyro/secretctl/internal/pki"
 	"github.com/eliminyro/secretctl/internal/server"
 	"github.com/eliminyro/secretctl/internal/store"
+	"github.com/eliminyro/secretctl/internal/store/encstore"
 	"github.com/eliminyro/secretctl/internal/store/pgstore"
 	"github.com/eliminyro/secretctl/internal/store/sqlitestore"
 )
@@ -62,6 +63,14 @@ func runServe(cmd *cobra.Command, args []string) error {
 	st, err := openStore(cmd.Context(), cfg)
 	if err != nil {
 		return err
+	}
+
+	if keyFile := cfg.Crypto.KeyFile; keyFile != "" {
+		key, readErr := os.ReadFile(keyFile)
+		if readErr != nil {
+			return fmt.Errorf("reading encryption key: %w", readErr)
+		}
+		st = encstore.New(st, key)
 	}
 
 	srvCfg := server.Config{
