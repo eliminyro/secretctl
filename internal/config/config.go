@@ -36,6 +36,7 @@ type OIDCConfig struct {
 type ServerConfig struct {
 	Addr            string `yaml:"addr"`
 	DSN             string `yaml:"dsn"`
+	DBBackend       string `yaml:"db_backend"` // "sqlite" or "postgres"
 	LogLevel        string `yaml:"log_level"`
 	LogFormat       string `yaml:"log_format"`
 	ShutdownTimeout int    `yaml:"shutdown_timeout"` // seconds, default 30
