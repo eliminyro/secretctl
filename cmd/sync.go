@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/eliminyro/secretctl/internal/config"
+	"github.com/eliminyro/secretctl/internal/store/httpstore"
+	"github.com/eliminyro/secretctl/internal/sync"
 	"github.com/spf13/cobra"
 )
 
@@ -35,12 +38,13 @@ func runSync(cmd *cobra.Command, args []string) error {
 	}
 	defer func() { _ = local.Close() }()
 
-	// TODO: wire sync.NewClient once an HTTP-based store.Store client exists.
-	// The sync.Client needs (local *sqlitestore.Store, remote store.Store).
-	// When httpstore is implemented:
-	//   remote := httpstore.New(cfg.Remote.URL, cfg.Remote.Token)
-	//   client := sync.NewClient(local, remote)
-	//   return client.Sync(context.Background())
+	remote := httpstore.New(cfg.Remote.URL, cfg.Remote.Token)
+	client := sync.NewClient(local, remote)
 
-	return fmt.Errorf("sync not yet available: remote store client is not implemented (remote.url=%s)", cfg.Remote.URL)
+	if err := client.Sync(context.Background()); err != nil {
+		return fmt.Errorf("sync failed: %w", err)
+	}
+
+	_, _ = fmt.Fprintln(cmd.OutOrStdout(), "sync complete")
+	return nil
 }

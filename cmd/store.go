@@ -2,15 +2,19 @@ package cmd
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/store"
+	"github.com/eliminyro/secretctl/internal/store/httpstore"
 	"github.com/eliminyro/secretctl/internal/store/sqlitestore"
+	"github.com/eliminyro/secretctl/internal/store/syncstore"
 )
 
-// loadStore reads the config and returns a Store backed by SQLite.
+// loadStore reads the config and returns a Store, optionally wrapped with
+// push-on-write sync if a remote URL is configured.
 func loadStore() (store.Store, error) {
 	cfg, err := config.Load(cfgFile)
 	if err != nil {
@@ -31,12 +35,18 @@ func loadStore() (store.Store, error) {
 		passphrase = strings.TrimSpace(string(data))
 	}
 
-	st, err := sqlitestore.New(dbPath, passphrase)
+	local, err := sqlitestore.New(dbPath, passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("opening store: %w", err)
 	}
 
-	return st, nil
+	if cfg.Remote.URL != "" {
+		remote := httpstore.New(cfg.Remote.URL, cfg.Remote.Token)
+		logger := slog.Default()
+		return syncstore.New(local, remote, logger), nil
+	}
+
+	return local, nil
 }
 
 // loadLocalStore returns the concrete *sqlitestore.Store (needed by sync.Client).
