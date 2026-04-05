@@ -12,6 +12,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/eliminyro/secretctl/internal/leakguard"
+	"github.com/eliminyro/secretctl/internal/memguard"
 	"github.com/eliminyro/secretctl/internal/template"
 )
 
@@ -34,6 +35,7 @@ func New(guard *leakguard.Guard, resolver Resolver) *Executor {
 
 // Run resolves templates in the command and executes it in-process
 // using a Go shell interpreter. Secrets never appear in /proc/cmdline.
+// Resolved values are held in mmap'd memory and zeroed after execution.
 // Returns the exit code and any error.
 func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 	refs := template.Parse(command)
@@ -45,17 +47,35 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 		}
 	}
 
-	// Resolve templates
+	// Resolve templates, protecting each value with memguard
+	var secrets []*memguard.SecureBytes
+	defer func() {
+		for _, s := range secrets {
+			s.Destroy()
+		}
+	}()
+
 	resolved, err := template.Resolve(command, func(ref template.Ref) (string, error) {
-		return e.resolver(ctx, ref)
+		val, resolveErr := e.resolver(ctx, ref)
+		if resolveErr != nil {
+			return "", resolveErr
+		}
+		// Protect the resolved value in mmap'd memory
+		sec := memguard.NewFromString(val)
+		secrets = append(secrets, sec)
+		return sec.String(), nil
 	})
 	if err != nil {
 		return 1, fmt.Errorf("resolving templates: %w", err)
 	}
 
+	// Protect the full resolved command
+	resolvedGuard := memguard.NewFromString(resolved)
+	defer resolvedGuard.Destroy()
+
 	// Parse the resolved command into a shell AST
 	parser := syntax.NewParser()
-	prog, err := parser.Parse(strings.NewReader(resolved), "secretctl-exec")
+	prog, err := parser.Parse(strings.NewReader(resolvedGuard.String()), "secretctl-exec")
 	if err != nil {
 		return 1, fmt.Errorf("parsing command: %w", err)
 	}
@@ -73,6 +93,13 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 	}
 
 	err = runner.Run(ctx, prog)
+
+	// Zero secrets before returning (deferred Destroy handles mmap cleanup)
+	resolvedGuard.Destroy()
+	for _, s := range secrets {
+		s.Destroy()
+	}
+
 	if err != nil {
 		var exitStatus interp.ExitStatus
 		if errors.As(err, &exitStatus) {
