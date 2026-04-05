@@ -16,28 +16,31 @@ import (
 
 // Provider implements provider.Provider for Kubernetes Secrets.
 type Provider struct {
-	apiServer string
-	token     string
-	namespace string
-	client    *http.Client
+	apiServer     string
+	token         string
+	namespace     string
+	client        *http.Client
+	skipTLSVerify bool
 }
 
 // New creates a Kubernetes provider.
 // apiServer is the cluster URL, token is a service account token,
 // namespace defaults to "default" if empty.
-func New(apiServer, token, namespace string) *Provider {
+// skipTLSVerify disables TLS certificate verification when true (default: false).
+func New(apiServer, token, namespace string, skipTLSVerify bool) *Provider {
 	if namespace == "" {
 		namespace = "default"
 	}
 	return &Provider{
-		apiServer: strings.TrimRight(apiServer, "/"),
-		token:     token,
-		namespace: namespace,
+		apiServer:     strings.TrimRight(apiServer, "/"),
+		token:         token,
+		namespace:     namespace,
+		skipTLSVerify: skipTLSVerify,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 			Transport: &http.Transport{
 				TLSClientConfig: &tls.Config{
-					InsecureSkipVerify: true, //nolint:gosec // common in cluster environments
+					InsecureSkipVerify: skipTLSVerify, //nolint:gosec // only enabled when explicitly configured
 				},
 			},
 		},

@@ -9,16 +9,12 @@ import (
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/provider/gcp"
+	"github.com/eliminyro/secretctl/internal/provider/k8s"
 	"github.com/eliminyro/secretctl/internal/provider/vault"
 )
 
-// loadProviders reads the config and instantiates all configured providers.
-func loadProviders() (*provider.Registry, error) {
-	cfg, err := config.Load(cfgFile)
-	if err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
-	}
-
+// loadProvidersFromConfig instantiates all configured providers from an already-loaded config.
+func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	reg := provider.NewRegistry()
 
 	for _, ref := range cfg.Providers {
@@ -32,6 +28,15 @@ func loadProviders() (*provider.Registry, error) {
 	}
 
 	return reg, nil
+}
+
+// loadProviders is a convenience wrapper that loads config and returns the provider registry.
+func loadProviders() (*provider.Registry, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+	return loadProvidersFromConfig(cfg)
 }
 
 func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
@@ -62,6 +67,19 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 		projectID := ref.Config["project_id"] // optional — can come from template path
 		return gcp.New(projectID)
 
+	case "k8s":
+		apiServer := ref.Config["api_server"]
+		if apiServer == "" {
+			return nil, fmt.Errorf("k8s api_server not configured")
+		}
+		token := ref.Config["token"]
+		if token == "" {
+			return nil, fmt.Errorf("k8s token not configured")
+		}
+		namespace := ref.Config["namespace"]
+		skipTLS := ref.Config["skip_tls_verify"] == "true"
+		return k8s.New(apiServer, token, namespace, skipTLS), nil
+
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", ref.Type)
 	}
@@ -76,5 +94,15 @@ func readVaultTokenFile() string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(data))
+	token := strings.TrimSpace(string(data))
+
+	// Zero the original file bytes so they don't linger on the heap.
+	// TODO: vault.New() accepts a plain string, so the token will still live as
+	// an unprotected Go string inside the vault provider. A deeper fix would
+	// require the vault provider to use memguard internally.
+	for i := range data {
+		data[i] = 0
+	}
+
+	return token
 }

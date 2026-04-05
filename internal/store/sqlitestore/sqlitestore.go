@@ -334,6 +334,10 @@ func (s *Store) MarkStale(ctx context.Context, names []string) error {
 	if len(names) == 0 {
 		return nil
 	}
+
+	// Safety: the placeholders string is built from len(names) — it only contains
+	// literal '?' and ',' characters, never user data. The actual name values are
+	// passed as parameterized args, so SQL injection is not possible here.
 	placeholders := strings.Repeat("?,", len(names))
 	placeholders = placeholders[:len(placeholders)-1]
 

@@ -13,31 +13,17 @@ import (
 	"github.com/eliminyro/secretctl/internal/store/syncstore"
 )
 
-// loadStore reads the config and returns a Store, optionally wrapped with
-// push-on-write sync if a remote URL is configured.
-func loadStore() (store.Store, error) {
-	cfg, err := config.Load(cfgFile)
+// loadConfig loads the application configuration once.
+func loadConfig() (config.Config, error) {
+	return config.Load(cfgFile)
+}
+
+// loadStoreFromConfig returns a Store from an already-loaded config,
+// optionally wrapped with push-on-write sync if a remote URL is configured.
+func loadStoreFromConfig(cfg config.Config) (store.Store, error) {
+	local, err := loadLocalStoreFromConfig(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
-	}
-
-	dbPath := cfg.Store.LocalPath
-	if dbPath == "" {
-		return nil, fmt.Errorf("no store path configured (set store.local_path in config)")
-	}
-
-	var passphrase string
-	if cfg.Crypto.KeyFile != "" {
-		data, err := os.ReadFile(cfg.Crypto.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("reading key file: %w", err)
-		}
-		passphrase = strings.TrimSpace(string(data))
-	}
-
-	local, err := sqlitestore.New(dbPath, passphrase)
-	if err != nil {
-		return nil, fmt.Errorf("opening store: %w", err)
+		return nil, err
 	}
 
 	if cfg.Remote.URL != "" {
@@ -49,13 +35,8 @@ func loadStore() (store.Store, error) {
 	return local, nil
 }
 
-// loadLocalStore returns the concrete *sqlitestore.Store (needed by sync.Client).
-func loadLocalStore() (*sqlitestore.Store, error) {
-	cfg, err := config.Load(cfgFile)
-	if err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
-	}
-
+// loadLocalStoreFromConfig returns the concrete *sqlitestore.Store from an already-loaded config.
+func loadLocalStoreFromConfig(cfg config.Config) (*sqlitestore.Store, error) {
 	dbPath := cfg.Store.LocalPath
 	if dbPath == "" {
 		return nil, fmt.Errorf("no store path configured (set store.local_path in config)")
@@ -76,4 +57,13 @@ func loadLocalStore() (*sqlitestore.Store, error) {
 	}
 
 	return st, nil
+}
+
+// loadStore is a convenience wrapper that loads config and returns a Store.
+func loadStore() (store.Store, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+	return loadStoreFromConfig(cfg)
 }

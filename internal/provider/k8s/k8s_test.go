@@ -63,14 +63,14 @@ func fakeK8s(t *testing.T) *httptest.Server {
 }
 
 func TestName(t *testing.T) {
-	p := New("https://localhost", "token", "default")
+	p := New("https://localhost", "token", "default", false)
 	if p.Name() != "k8s" {
 		t.Errorf("expected name=k8s, got %s", p.Name())
 	}
 }
 
 func TestDefaultNamespace(t *testing.T) {
-	p := New("https://localhost", "token", "")
+	p := New("https://localhost", "token", "", false)
 	if p.namespace != "default" {
 		t.Errorf("expected default namespace, got %s", p.namespace)
 	}
@@ -80,14 +80,14 @@ func TestValidateSuccess(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	if err := p.Validate(context.Background()); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
 }
 
 func TestValidateEmptyToken(t *testing.T) {
-	p := New("https://localhost", "", "default")
+	p := New("https://localhost", "", "default", false)
 	err := p.Validate(context.Background())
 	if err == nil {
 		t.Error("expected error for empty token")
@@ -95,7 +95,7 @@ func TestValidateEmptyToken(t *testing.T) {
 }
 
 func TestValidateBadAddress(t *testing.T) {
-	p := New("http://127.0.0.1:1", "token", "default")
+	p := New("http://127.0.0.1:1", "token", "default", false)
 	err := p.Validate(context.Background())
 	if err == nil {
 		t.Error("expected error for unreachable server")
@@ -106,7 +106,7 @@ func TestFetchField(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret", Field: "username"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -124,7 +124,7 @@ func TestFetchFieldViaParam(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret", Field: "password"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -139,7 +139,7 @@ func TestFetchAllFields(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret"})
 	if err != nil {
 		t.Fatalf("Fetch all: %v", err)
@@ -161,7 +161,7 @@ func TestFetchNonexistent(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "nonexistent", Field: "key"})
 	if err == nil {
 		t.Error("expected error for nonexistent secret")
@@ -172,7 +172,7 @@ func TestFetchMissingField(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret", Field: "missing_key"})
 	if err == nil {
 		t.Error("expected error for missing field")
@@ -183,7 +183,7 @@ func TestFetchEmptyName(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Field: "field"})
 	if err == nil {
 		t.Error("expected error for empty secret name")
@@ -202,7 +202,7 @@ func TestFetchBase64Decoding(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token", "default")
+	p := New(srv.URL, "token", "default", false)
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "bin-secret", Field: "cert"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -218,7 +218,7 @@ func TestFetchBadJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token", "default")
+	p := New(srv.URL, "token", "default", false)
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "s", Field: "f"})
 	if err == nil {
 		t.Error("expected error for bad JSON")
@@ -234,7 +234,7 @@ func TestFetchBadBase64(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token", "default")
+	p := New(srv.URL, "token", "default", false)
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "bad", Field: "key"})
 	if err == nil {
 		t.Error("expected error for bad base64")
@@ -245,7 +245,7 @@ func TestListSecrets(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	entries, err := p.List(context.Background(), "")
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -268,7 +268,7 @@ func TestListSecretsCustomNamespace(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	entries, err := p.List(context.Background(), "kube-system")
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -285,7 +285,7 @@ func TestListBadJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token", "default")
+	p := New(srv.URL, "token", "default", false)
 	_, err := p.List(context.Background(), "")
 	if err == nil {
 		t.Error("expected error for bad JSON")
@@ -293,7 +293,7 @@ func TestListBadJSON(t *testing.T) {
 }
 
 func TestRotateNotImplemented(t *testing.T) {
-	p := New("https://localhost", "token", "default")
+	p := New("https://localhost", "token", "default", false)
 	_, err := p.Rotate(context.Background(), "secret")
 	if err == nil {
 		t.Error("expected not-implemented error")
@@ -301,7 +301,7 @@ func TestRotateNotImplemented(t *testing.T) {
 }
 
 func TestRevokeNotImplemented(t *testing.T) {
-	p := New("https://localhost", "token", "default")
+	p := New("https://localhost", "token", "default", false)
 	err := p.Revoke(context.Background(), "secret")
 	if err == nil {
 		t.Error("expected not-implemented error")
@@ -312,7 +312,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	srv := fakeK8s(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token", "default")
+	p := New(srv.URL, "test-token", "default", false)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
