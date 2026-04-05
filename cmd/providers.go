@@ -68,17 +68,10 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 		return gcp.New(projectID)
 
 	case "k8s":
-		apiServer := ref.Config["api_server"]
-		if apiServer == "" {
-			return nil, fmt.Errorf("k8s api_server not configured")
-		}
-		token := ref.Config["token"]
-		if token == "" {
-			return nil, fmt.Errorf("k8s token not configured")
-		}
-		namespace := ref.Config["namespace"]
-		skipTLS := ref.Config["skip_tls_verify"] == "true"
-		return k8s.New(apiServer, token, namespace, skipTLS), nil
+		kubeconfigPath := ref.Config["kubeconfig"] // optional, defaults to ~/.kube/config
+		contextName := ref.Config["context"]       // optional, defaults to current-context
+		namespace := ref.Config["namespace"]       // optional, defaults to kubeconfig namespace
+		return k8s.NewFromKubeConfig(kubeconfigPath, contextName, namespace)
 
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", ref.Type)
