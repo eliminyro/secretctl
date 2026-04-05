@@ -13,7 +13,7 @@ type stub struct {
 
 func (s *stub) Name() string                   { return s.name }
 func (s *stub) Validate(context.Context) error { return nil }
-func (s *stub) Fetch(context.Context, string, string) (*Secret, error) {
+func (s *stub) Fetch(context.Context, FetchRequest) (*Secret, error) {
 	return nil, errors.New("not implemented")
 }
 func (s *stub) List(context.Context, string) ([]ListEntry, error) { return nil, nil }

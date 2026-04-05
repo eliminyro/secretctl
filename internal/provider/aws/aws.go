@@ -68,7 +68,10 @@ func (p *Provider) Validate(ctx context.Context) error {
 	return nil
 }
 
-func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provider.Secret, error) {
+func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	path := req.Path
+	field := req.Field
+
 	if path == "" {
 		return nil, fmt.Errorf("aws: empty secret name")
 	}

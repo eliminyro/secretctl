@@ -8,11 +8,13 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/executor"
 	"github.com/eliminyro/secretctl/internal/leakguard"
+	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/template"
 	"github.com/spf13/cobra"
 )
 
 var execDebug bool
+var execUnsafe bool
 
 var execCmd = &cobra.Command{
 	Use:   "exec -- <command>",
@@ -30,6 +32,8 @@ Examples:
 
 func init() {
 	execCmd.Flags().BoolVar(&execDebug, "debug", false, "print debug info (template parsing, provider calls — no secret values)")
+	execCmd.Flags().BoolVar(&execUnsafe, "unsafe", false, "bypass leak guard")
+	_ = execCmd.Flags().MarkHidden("unsafe")
 	rootCmd.AddCommand(execCmd)
 }
 
@@ -84,7 +88,7 @@ func runExec(cmd *cobra.Command, args []string) error {
 			}
 			path := ref.Mount + "@" + ref.Path
 			debugf("vault fetch: path=%q field=%q", path, ref.Field)
-			secret, fetchErr := p.Fetch(ctx, path, ref.Field)
+			secret, fetchErr := p.Fetch(ctx, provider.FetchRequest{Path: path, Field: ref.Field})
 			if fetchErr != nil {
 				debugf("vault fetch error: %v", fetchErr)
 				return "", fetchErr
@@ -96,12 +100,12 @@ func runExec(cmd *cobra.Command, args []string) error {
 			if !ok {
 				return "", fmt.Errorf("gcp provider not configured")
 			}
-			path := ref.Secret
-			if ref.Version != "" {
-				path += "/" + ref.Version
-			}
-			debugf("gcp fetch: path=%q", path)
-			secret, fetchErr := p.Fetch(ctx, path, "")
+			debugf("gcp fetch: project=%q secret=%q version=%q", ref.Project, ref.Secret, ref.Version)
+			secret, fetchErr := p.Fetch(ctx, provider.FetchRequest{
+				Path:    ref.Secret,
+				Project: ref.Project,
+				Version: ref.Version,
+			})
 			if fetchErr != nil {
 				debugf("gcp fetch error: %v", fetchErr)
 				return "", fetchErr
@@ -113,7 +117,13 @@ func runExec(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	guard := leakguard.DefaultGuard()
+	var guard *leakguard.Guard
+	if execUnsafe {
+		debugf("leak guard DISABLED (--unsafe)")
+		guard = leakguard.NoopGuard()
+	} else {
+		guard = leakguard.DefaultGuard()
+	}
 	exec := executor.New(guard, resolver)
 
 	// Debug: show resolved command with secrets masked

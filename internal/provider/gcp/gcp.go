@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
+
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
@@ -75,7 +76,7 @@ func (p *Provider) Name() string { return "gcp" }
 
 func (p *Provider) Validate(ctx context.Context) error {
 	if p.projectID == "" {
-		return fmt.Errorf("gcp: project ID is empty")
+		return fmt.Errorf("gcp: project_id not set in config (required for validate/list, not for fetch)")
 	}
 
 	// List secrets with page size 1 to verify credentials and project access.
@@ -92,22 +93,33 @@ func (p *Provider) Validate(ctx context.Context) error {
 	return nil
 }
 
-func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provider.Secret, error) {
-	name, version := parsePath(path)
+func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	project := req.Project
+	if project == "" {
+		project = p.projectID
+	}
+	if project == "" {
+		return nil, fmt.Errorf("gcp: no project specified (set in config or use project/secret path)")
+	}
+
+	name := req.Path
 	if name == "" {
 		return nil, fmt.Errorf("gcp: empty secret name")
 	}
 
+	version := req.Version
 	if version == "" {
 		version = "latest"
 	}
 
-	resourceName := fmt.Sprintf("projects/%s/secrets/%s/versions/%s", p.projectID, name, version)
+	field := req.Field
+
+	resourceName := fmt.Sprintf("projects/%s/secrets/%s/versions/%s", project, name, version)
 	resp, err := p.client.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{
 		Name: resourceName,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("gcp: fetching %s: %w", path, err)
+		return nil, fmt.Errorf("gcp: fetching %s: %w", name, err)
 	}
 
 	value := string(resp.Payload.Data)
@@ -131,7 +143,7 @@ func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provi
 	}
 
 	return &provider.Secret{
-		Name:    path,
+		Name:    name,
 		Value:   value,
 		Version: version,
 	}, nil
@@ -179,13 +191,4 @@ func (p *Provider) Rotate(_ context.Context, _ string) (*provider.Secret, error)
 
 func (p *Provider) Revoke(_ context.Context, _ string) error {
 	return fmt.Errorf("gcp: Revoke not implemented")
-}
-
-// parsePath splits a path into secret name and optional version.
-// Format: "secret_name" or "secret_name/version".
-func parsePath(path string) (name, version string) {
-	if idx := strings.LastIndex(path, "/"); idx >= 0 {
-		return path[:idx], path[idx+1:]
-	}
-	return path, ""
 }

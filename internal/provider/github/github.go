@@ -67,7 +67,8 @@ func (p *Provider) Validate(ctx context.Context) error {
 // Note: GitHub does not return secret values via API. The returned Secret
 // will have an empty Value. Metadata (name, created_at, updated_at) is
 // returned in the Meta field.
-func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provider.Secret, error) {
+func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	path := req.Path
 	repo, name, isOrg, err := parsePath(path)
 	if err != nil {
 		return nil, err
