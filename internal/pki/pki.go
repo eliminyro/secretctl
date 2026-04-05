@@ -58,7 +58,7 @@ func EnsurePKI(dir string) (*Files, error) {
 		return nil, fmt.Errorf("generating CA: %w", err)
 	}
 
-	if err := writeKeyPair(files.CACert, caCertPEM, files.CAKey, caKey); err != nil {
+	if err := writeKeyPair(files.CACert, caCertPEM, files.CAKey, caKey, keyFilePermissions); err != nil {
 		return nil, fmt.Errorf("writing CA: %w", err)
 	}
 
@@ -66,7 +66,7 @@ func EnsurePKI(dir string) (*Files, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generating server cert: %w", err)
 	}
-	if err := writeKeyPair(files.ServerCert, serverCertPEM, files.ServerKey, serverKey); err != nil {
+	if err := writeKeyPair(files.ServerCert, serverCertPEM, files.ServerKey, serverKey, certFilePermissions); err != nil {
 		return nil, fmt.Errorf("writing server cert: %w", err)
 	}
 
@@ -74,7 +74,7 @@ func EnsurePKI(dir string) (*Files, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generating client cert: %w", err)
 	}
-	if err := writeKeyPair(files.ClientCert, clientCertPEM, files.ClientKey, clientKey); err != nil {
+	if err := writeKeyPair(files.ClientCert, clientCertPEM, files.ClientKey, clientKey, keyFilePermissions); err != nil {
 		return nil, fmt.Errorf("writing client cert: %w", err)
 	}
 
@@ -102,7 +102,7 @@ func RotateCerts(dir string) (*Files, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generating server cert: %w", err)
 	}
-	if err := writeKeyPair(files.ServerCert, serverCertPEM, files.ServerKey, serverKey); err != nil {
+	if err := writeKeyPair(files.ServerCert, serverCertPEM, files.ServerKey, serverKey, certFilePermissions); err != nil {
 		return nil, fmt.Errorf("writing server cert: %w", err)
 	}
 
@@ -110,7 +110,7 @@ func RotateCerts(dir string) (*Files, error) {
 	if err != nil {
 		return nil, fmt.Errorf("generating client cert: %w", err)
 	}
-	if err := writeKeyPair(files.ClientCert, clientCertPEM, files.ClientKey, clientKey); err != nil {
+	if err := writeKeyPair(files.ClientCert, clientCertPEM, files.ClientKey, clientKey, keyFilePermissions); err != nil {
 		return nil, fmt.Errorf("writing client cert: %w", err)
 	}
 
@@ -223,7 +223,7 @@ func generateSignedCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn st
 	return key, certPEM, nil
 }
 
-func writeKeyPair(certPath string, certPEM []byte, keyPath string, key *ecdsa.PrivateKey) error {
+func writeKeyPair(certPath string, certPEM []byte, keyPath string, key *ecdsa.PrivateKey, keyPerm os.FileMode) error {
 	if err := os.WriteFile(certPath, certPEM, certFilePermissions); err != nil {
 		return fmt.Errorf("writing cert: %w", err)
 	}
@@ -234,7 +234,7 @@ func writeKeyPair(certPath string, certPEM []byte, keyPath string, key *ecdsa.Pr
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 
-	if err := os.WriteFile(keyPath, keyPEM, keyFilePermissions); err != nil {
+	if err := os.WriteFile(keyPath, keyPEM, keyPerm); err != nil {
 		return fmt.Errorf("writing key: %w", err)
 	}
 
