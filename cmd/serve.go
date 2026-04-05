@@ -32,9 +32,13 @@ var serveFlags = []struct {
 }{
 	{"addr", func(c *config.Config, cmd *cobra.Command) { c.Server.Addr, _ = cmd.Flags().GetString("addr") }},
 	{"dsn", func(c *config.Config, cmd *cobra.Command) { c.Server.DSN, _ = cmd.Flags().GetString("dsn") }},
-	{"db-backend", func(c *config.Config, cmd *cobra.Command) { c.Server.DBBackend, _ = cmd.Flags().GetString("db-backend") }},
+	{"db-backend", func(c *config.Config, cmd *cobra.Command) {
+		c.Server.DBBackend, _ = cmd.Flags().GetString("db-backend")
+	}},
 	{"db-mtls", func(c *config.Config, cmd *cobra.Command) { c.Server.MTLS.Enabled, _ = cmd.Flags().GetBool("db-mtls") }},
-	{"certs-dir", func(c *config.Config, cmd *cobra.Command) { c.Server.MTLS.CertsDir, _ = cmd.Flags().GetString("certs-dir") }},
+	{"certs-dir", func(c *config.Config, cmd *cobra.Command) {
+		c.Server.MTLS.CertsDir, _ = cmd.Flags().GetString("certs-dir")
+	}},
 }
 
 func init() {

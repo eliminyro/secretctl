@@ -14,7 +14,7 @@ func newTestStore(t *testing.T) store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { inner.Close() })
+	t.Cleanup(func() { _ = inner.Close() })
 	return New(inner, []byte("test-passphrase"))
 }
 
@@ -52,7 +52,7 @@ func TestStoredValueIsEncrypted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer inner.Close()
+	defer func() { _ = inner.Close() }()
 
 	enc := New(inner, []byte("test-passphrase"))
 
