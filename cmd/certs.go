@@ -29,6 +29,7 @@ var certsRotateCmd = &cobra.Command{
 
 func init() {
 	certsCmd.PersistentFlags().String("certs-dir", "/config/certs", "directory for mTLS certificates")
+	certsCmd.PersistentFlags().StringSlice("san", []string{"localhost", "secretctl-db"}, "DNS names for the server certificate")
 	certsCmd.AddCommand(certsInitCmd)
 	certsCmd.AddCommand(certsRotateCmd)
 	rootCmd.AddCommand(certsCmd)
@@ -36,8 +37,9 @@ func init() {
 
 func runCertsInit(cmd *cobra.Command, args []string) error {
 	dir, _ := cmd.Flags().GetString("certs-dir")
+	sans, _ := cmd.Flags().GetStringSlice("san")
 
-	files, err := pki.EnsurePKI(dir)
+	files, err := pki.EnsurePKI(dir, sans)
 	if err != nil {
 		return fmt.Errorf("generating PKI: %w", err)
 	}
@@ -55,8 +57,9 @@ func runCertsInit(cmd *cobra.Command, args []string) error {
 
 func runCertsRotate(cmd *cobra.Command, args []string) error {
 	dir, _ := cmd.Flags().GetString("certs-dir")
+	sans, _ := cmd.Flags().GetStringSlice("san")
 
-	files, err := pki.RotateCerts(dir)
+	files, err := pki.RotateCerts(dir, sans)
 	if err != nil {
 		return err
 	}

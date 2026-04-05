@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
-	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -33,8 +32,8 @@ type Files struct {
 }
 
 // EnsurePKI checks if certs exist in dir; if not, generates a full PKI.
-// Returns the paths to all generated files.
-func EnsurePKI(dir string) (*Files, error) {
+// sans specifies the DNS names for the server certificate.
+func EnsurePKI(dir string, sans []string) (*Files, error) {
 	files := &Files{
 		CACert:     filepath.Join(dir, "ca.crt"),
 		CAKey:      filepath.Join(dir, "ca.key"),
@@ -62,7 +61,7 @@ func EnsurePKI(dir string) (*Files, error) {
 		return nil, fmt.Errorf("writing CA: %w", err)
 	}
 
-	serverKey, serverCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-postgres", true)
+	serverKey, serverCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-postgres", true, sans)
 	if err != nil {
 		return nil, fmt.Errorf("generating server cert: %w", err)
 	}
@@ -70,7 +69,7 @@ func EnsurePKI(dir string) (*Files, error) {
 		return nil, fmt.Errorf("writing server cert: %w", err)
 	}
 
-	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false)
+	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("generating client cert: %w", err)
 	}
@@ -83,7 +82,7 @@ func EnsurePKI(dir string) (*Files, error) {
 
 // RotateCerts regenerates server and client certs using the existing CA.
 // The CA cert/key must already exist in dir.
-func RotateCerts(dir string) (*Files, error) {
+func RotateCerts(dir string, sans []string) (*Files, error) {
 	files := &Files{
 		CACert:     filepath.Join(dir, "ca.crt"),
 		CAKey:      filepath.Join(dir, "ca.key"),
@@ -98,7 +97,7 @@ func RotateCerts(dir string) (*Files, error) {
 		return nil, fmt.Errorf("loading CA: %w", err)
 	}
 
-	serverKey, serverCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-postgres", true)
+	serverKey, serverCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-postgres", true, sans)
 	if err != nil {
 		return nil, fmt.Errorf("generating server cert: %w", err)
 	}
@@ -106,7 +105,7 @@ func RotateCerts(dir string) (*Files, error) {
 		return nil, fmt.Errorf("writing server cert: %w", err)
 	}
 
-	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false)
+	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("generating client cert: %w", err)
 	}
@@ -185,7 +184,7 @@ func generateCA() (*ecdsa.PrivateKey, *x509.Certificate, []byte, error) {
 	return key, cert, certPEM, nil
 }
 
-func generateSignedCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn string, isServer bool) (*ecdsa.PrivateKey, []byte, error) {
+func generateSignedCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn string, isServer bool, sans []string) (*ecdsa.PrivateKey, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
@@ -207,8 +206,7 @@ func generateSignedCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn st
 	if isServer {
 		tmpl.KeyUsage = x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
-		tmpl.DNSNames = []string{"localhost", "postgres", "db"}
-		tmpl.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1)}
+		tmpl.DNSNames = sans
 	} else {
 		tmpl.KeyUsage = x509.KeyUsageDigitalSignature
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
