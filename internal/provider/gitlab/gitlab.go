@@ -68,7 +68,8 @@ func (p *Provider) Validate(ctx context.Context) error {
 //   - "group/{group_path}/{variable_key}" for group variables
 //
 // GitLab returns variable values, so the Secret.Value will be populated.
-func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provider.Secret, error) {
+func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	path := req.Path
 	project, key, isGroup, err := parsePath(path)
 	if err != nil {
 		return nil, err

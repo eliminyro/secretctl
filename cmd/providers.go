@@ -59,10 +59,7 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 		return vault.New(addr, token), nil
 
 	case "gcp":
-		projectID := ref.Config["project_id"]
-		if projectID == "" {
-			return nil, fmt.Errorf("gcp project_id not configured")
-		}
+		projectID := ref.Config["project_id"] // optional — can come from template path
 		return gcp.New(projectID)
 
 	default:

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 // fakeGitHub sets up a test HTTP server that mimics GitHub API endpoints.
@@ -113,7 +115,7 @@ func TestFetchRepoSecret(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestProvider(srv.URL, "test-token", "myorg")
-	secret, err := p.Fetch(context.Background(), "myrepo/MY_SECRET", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "myrepo/MY_SECRET"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -131,7 +133,7 @@ func TestFetchOrgSecret(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestProvider(srv.URL, "test-token", "myorg")
-	secret, err := p.Fetch(context.Background(), "org/ORG_SECRET", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "org/ORG_SECRET"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -146,7 +148,7 @@ func TestFetchNonexistent(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestProvider(srv.URL, "test-token", "myorg")
-	_, err := p.Fetch(context.Background(), "myrepo/MISSING", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "myrepo/MISSING"})
 	if err == nil {
 		t.Error("expected error for nonexistent secret")
 	}
@@ -154,7 +156,7 @@ func TestFetchNonexistent(t *testing.T) {
 
 func TestFetchInvalidPath(t *testing.T) {
 	p := New("token", "owner")
-	_, err := p.Fetch(context.Background(), "noslash", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "noslash"})
 	if err == nil {
 		t.Error("expected error for invalid path")
 	}
@@ -162,7 +164,7 @@ func TestFetchInvalidPath(t *testing.T) {
 
 func TestFetchEmptyPath(t *testing.T) {
 	p := New("token", "owner")
-	_, err := p.Fetch(context.Background(), "", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{})
 	if err == nil {
 		t.Error("expected error for empty path")
 	}
@@ -170,7 +172,7 @@ func TestFetchEmptyPath(t *testing.T) {
 
 func TestFetchMissingSecretName(t *testing.T) {
 	p := New("token", "owner")
-	_, err := p.Fetch(context.Background(), "repo/", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "repo/"})
 	if err == nil {
 		t.Error("expected error for missing secret name")
 	}
@@ -245,7 +247,7 @@ func TestFetchBadJSON(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestProvider(srv.URL, "token", "owner")
-	_, err := p.Fetch(context.Background(), "repo/SECRET", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "repo/SECRET"})
 	if err == nil {
 		t.Error("expected error for bad JSON response")
 	}
@@ -272,7 +274,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Fetch(ctx, "myrepo/MY_SECRET", "")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "myrepo/MY_SECRET"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
 	}

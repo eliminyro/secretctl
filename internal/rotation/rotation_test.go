@@ -31,11 +31,11 @@ func (s *stubProvider) Validate(ctx context.Context) error {
 	}
 	return nil
 }
-func (s *stubProvider) Fetch(ctx context.Context, path, field string) (*provider.Secret, error) {
+func (s *stubProvider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
 	if s.fetchErr != nil {
 		return nil, s.fetchErr
 	}
-	return &provider.Secret{Name: path, Value: s.fetchVal}, nil
+	return &provider.Secret{Name: req.Path, Value: s.fetchVal}, nil
 }
 func (s *stubProvider) List(ctx context.Context, path string) ([]provider.ListEntry, error) {
 	return nil, nil

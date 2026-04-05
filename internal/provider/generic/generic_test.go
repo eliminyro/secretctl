@@ -3,6 +3,8 @@ package generic
 import (
 	"context"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 func TestName(t *testing.T) {
@@ -29,7 +31,7 @@ func TestValidateEmptyCmd(t *testing.T) {
 
 func TestFetchSimple(t *testing.T) {
 	p := New("echo secret-value")
-	secret, err := p.Fetch(context.Background(), "mypath", "myfield")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "mypath", Field: "myfield"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -44,7 +46,7 @@ func TestFetchSimple(t *testing.T) {
 
 func TestFetchNoField(t *testing.T) {
 	p := New("echo all-fields")
-	secret, err := p.Fetch(context.Background(), "mypath", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "mypath"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -60,7 +62,7 @@ func TestFetchNoField(t *testing.T) {
 func TestFetchEnvVars(t *testing.T) {
 	// Verify SECRETCTL_PATH and SECRETCTL_FIELD are passed to the command.
 	p := New("echo ${SECRETCTL_PATH}/${SECRETCTL_FIELD}")
-	secret, err := p.Fetch(context.Background(), "my/path", "my-field")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my/path", Field: "my-field"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -72,7 +74,7 @@ func TestFetchEnvVars(t *testing.T) {
 
 func TestFetchCommandFailure(t *testing.T) {
 	p := New("exit 1")
-	_, err := p.Fetch(context.Background(), "path", "field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "path", Field: "field"})
 	if err == nil {
 		t.Error("expected error for failed command")
 	}
@@ -80,7 +82,7 @@ func TestFetchCommandFailure(t *testing.T) {
 
 func TestFetchEmptyCmd(t *testing.T) {
 	p := New("")
-	_, err := p.Fetch(context.Background(), "path", "field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "path", Field: "field"})
 	if err == nil {
 		t.Error("expected error for empty fetchCmd")
 	}
@@ -91,7 +93,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Fetch(ctx, "path", "field")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "path", Field: "field"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
 	}
@@ -99,7 +101,7 @@ func TestFetchCancelledContext(t *testing.T) {
 
 func TestFetchStderrInError(t *testing.T) {
 	p := New("echo oops >&2; exit 1")
-	_, err := p.Fetch(context.Background(), "path", "field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "path", Field: "field"})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -110,7 +112,7 @@ func TestFetchStderrInError(t *testing.T) {
 
 func TestFetchTrimsTrailingNewline(t *testing.T) {
 	p := New("printf 'value\\n'")
-	secret, err := p.Fetch(context.Background(), "p", "f")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "p", Field: "f"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -121,7 +123,7 @@ func TestFetchTrimsTrailingNewline(t *testing.T) {
 
 func TestFetchPreservesInternalNewlines(t *testing.T) {
 	p := New("printf 'line1\\nline2\\n'")
-	secret, err := p.Fetch(context.Background(), "p", "f")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "p", Field: "f"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}

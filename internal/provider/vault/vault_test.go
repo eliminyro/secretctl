@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 // fakeVault sets up a test HTTP server that mimics Vault KV v2 endpoints.
@@ -134,7 +136,7 @@ func TestFetchField(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token")
-	secret, err := p.Fetch(context.Background(), "ansible@common", "api_key")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common", Field: "api_key"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -152,7 +154,7 @@ func TestFetchDifferentField(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token")
-	secret, err := p.Fetch(context.Background(), "ansible@common", "db_password")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common", Field: "db_password"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -168,7 +170,7 @@ func TestFetchAllFields(t *testing.T) {
 
 	p := New(srv.URL, "test-token")
 	// Empty field means get all as JSON
-	secret, err := p.Fetch(context.Background(), "ansible@common", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common"})
 	if err != nil {
 		t.Fatalf("Fetch all: %v", err)
 	}
@@ -188,7 +190,7 @@ func TestFetchNestedPath(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token")
-	secret, err := p.Fetch(context.Background(), "ansible@nested/deep", "key")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@nested/deep", Field: "key"})
 	if err != nil {
 		t.Fatalf("Fetch nested: %v", err)
 	}
@@ -203,7 +205,7 @@ func TestFetchNonexistent(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token")
-	_, err := p.Fetch(context.Background(), "ansible@nonexistent", "key")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@nonexistent", Field: "key"})
 	if err == nil {
 		t.Error("expected error for nonexistent path")
 	}
@@ -214,7 +216,7 @@ func TestFetchMissingField(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token")
-	_, err := p.Fetch(context.Background(), "ansible@common", "nonexistent_field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common", Field: "nonexistent_field"})
 	if err == nil {
 		t.Error("expected error for missing field")
 	}
@@ -226,7 +228,7 @@ func TestFetchInvalidPath(t *testing.T) {
 
 	p := New(srv.URL, "test-token")
 	// No @ separator
-	_, err := p.Fetch(context.Background(), "nope", "field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "nope", Field: "field"})
 	if err == nil {
 		t.Error("expected error for invalid path (no @ separator)")
 	}
@@ -343,7 +345,7 @@ func TestFetchNonStringField(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "token")
-	secret, err := p.Fetch(context.Background(), "m@p", "nested")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "m@p", Field: "nested"})
 	if err != nil {
 		t.Fatalf("Fetch non-string: %v", err)
 	}
@@ -360,7 +362,7 @@ func TestFetchBadJSON(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "token")
-	_, err := p.Fetch(context.Background(), "m@p", "field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "m@p", Field: "field"})
 	if err == nil {
 		t.Error("expected error for bad JSON response")
 	}
@@ -413,7 +415,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Fetch(ctx, "ansible@common", "api_key")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "ansible@common", Field: "api_key"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
 	}

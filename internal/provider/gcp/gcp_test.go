@@ -8,6 +8,8 @@ import (
 
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"google.golang.org/api/iterator"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 // --- mock client ---
@@ -143,7 +145,7 @@ func TestFetchLatest(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	secret, err := p.Fetch(context.Background(), "api-key", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "api-key"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -170,7 +172,7 @@ func TestFetchSpecificVersion(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	secret, err := p.Fetch(context.Background(), "api-key/3", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "api-key", Version: "3"})
 	if err != nil {
 		t.Fatalf("Fetch version: %v", err)
 	}
@@ -194,7 +196,7 @@ func TestFetchJSONField(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	secret, err := p.Fetch(context.Background(), "json-secret", "password")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "json-secret", Field: "password"})
 	if err != nil {
 		t.Fatalf("Fetch field: %v", err)
 	}
@@ -215,7 +217,7 @@ func TestFetchJSONFieldNonString(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	secret, err := p.Fetch(context.Background(), "json-secret", "count")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "json-secret", Field: "count"})
 	if err != nil {
 		t.Fatalf("Fetch field: %v", err)
 	}
@@ -239,7 +241,7 @@ func TestFetchJSONMissingField(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	_, err := p.Fetch(context.Background(), "json-secret", "nonexistent")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "json-secret", Field: "nonexistent"})
 	if err == nil {
 		t.Error("expected error for missing field")
 	}
@@ -256,7 +258,7 @@ func TestFetchFieldFromNonJSON(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	_, err := p.Fetch(context.Background(), "api-key", "somefield")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "api-key", Field: "somefield"})
 	if err == nil {
 		t.Error("expected error for field extraction from non-JSON secret")
 	}
@@ -269,7 +271,7 @@ func TestFetchNonexistent(t *testing.T) {
 		},
 	}
 	p := newTestProvider(mc)
-	_, err := p.Fetch(context.Background(), "nonexistent", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "nonexistent"})
 	if err == nil {
 		t.Error("expected error for nonexistent secret")
 	}
@@ -277,7 +279,7 @@ func TestFetchNonexistent(t *testing.T) {
 
 func TestFetchEmptyName(t *testing.T) {
 	p := NewWithClient("my-project", &mockClient{})
-	_, err := p.Fetch(context.Background(), "", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{})
 	if err == nil {
 		t.Error("expected error for empty secret name")
 	}
@@ -292,7 +294,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	p := newTestProvider(mc)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := p.Fetch(ctx, "api-key", "")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "api-key"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
 	}
@@ -347,24 +349,5 @@ func TestRevokeNotImplemented(t *testing.T) {
 	err := p.Revoke(context.Background(), "secret")
 	if err == nil {
 		t.Error("expected not-implemented error for Revoke")
-	}
-}
-
-func TestParsePath(t *testing.T) {
-	cases := []struct {
-		input         string
-		name, version string
-	}{
-		{"my-secret", "my-secret", ""},
-		{"my-secret/3", "my-secret", "3"},
-		{"my-secret/latest", "my-secret", "latest"},
-		{"", "", ""},
-	}
-
-	for _, tc := range cases {
-		name, version := parsePath(tc.input)
-		if name != tc.name || version != tc.version {
-			t.Errorf("parsePath(%q) = (%q, %q), want (%q, %q)", tc.input, name, version, tc.name, tc.version)
-		}
 	}
 }

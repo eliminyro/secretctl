@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 // fakeAWS sets up a test HTTP server that mimics AWS Secrets Manager endpoints.
@@ -105,7 +107,7 @@ func TestFetchPlaintext(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
-	secret, err := p.Fetch(context.Background(), "prod/api-key", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "prod/api-key"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -126,7 +128,7 @@ func TestFetchJSONField(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
-	secret, err := p.Fetch(context.Background(), "prod/json-secret", "password")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "prod/json-secret", Field: "password"})
 	if err != nil {
 		t.Fatalf("Fetch field: %v", err)
 	}
@@ -141,7 +143,7 @@ func TestFetchJSONMissingField(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
-	_, err := p.Fetch(context.Background(), "prod/json-secret", "nonexistent")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "prod/json-secret", Field: "nonexistent"})
 	if err == nil {
 		t.Error("expected error for missing field")
 	}
@@ -152,7 +154,7 @@ func TestFetchFieldFromNonJSON(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
-	_, err := p.Fetch(context.Background(), "prod/api-key", "somefield")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "prod/api-key", Field: "somefield"})
 	if err == nil {
 		t.Error("expected error for field extraction from non-JSON secret")
 	}
@@ -163,7 +165,7 @@ func TestFetchNonexistent(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
-	_, err := p.Fetch(context.Background(), "nonexistent", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "nonexistent"})
 	if err == nil {
 		t.Error("expected error for nonexistent secret")
 	}
@@ -171,7 +173,7 @@ func TestFetchNonexistent(t *testing.T) {
 
 func TestFetchEmptyName(t *testing.T) {
 	p := New("us-east-1", "AKID", "secret")
-	_, err := p.Fetch(context.Background(), "", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{})
 	if err == nil {
 		t.Error("expected error for empty secret name")
 	}
@@ -236,7 +238,7 @@ func TestFetchBadJSON(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
-	_, err := p.Fetch(context.Background(), "secret", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "secret"})
 	if err == nil {
 		t.Error("expected error for bad JSON response")
 	}
@@ -250,7 +252,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Fetch(ctx, "prod/api-key", "")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "prod/api-key"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
 	}

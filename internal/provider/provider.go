@@ -21,6 +21,24 @@ type ListEntry struct {
 	Meta  map[string]string
 }
 
+// FetchRequest contains all fields a provider may need to fetch a secret.
+// Each provider uses the fields relevant to it and ignores the rest.
+type FetchRequest struct {
+	// Common
+	Path  string // provider-specific path (vault: "mount@path", k8s: "name", github: "repo/secret")
+	Field string // optional field within a JSON/KV secret
+
+	// GCP
+	Project string // GCP project ID
+	Version string // secret version ("latest", "3", etc.)
+
+	// AWS
+	Region string // AWS region
+
+	// K8s
+	Namespace string // Kubernetes namespace
+}
+
 // Provider is the interface all secret providers must implement.
 type Provider interface {
 	// Name returns the provider's unique identifier.
@@ -29,8 +47,8 @@ type Provider interface {
 	// Validate checks whether the provider is configured and reachable.
 	Validate(ctx context.Context) error
 
-	// Fetch retrieves a single secret by path.
-	Fetch(ctx context.Context, path string, field string) (*Secret, error)
+	// Fetch retrieves a single secret.
+	Fetch(ctx context.Context, req FetchRequest) (*Secret, error)
 
 	// List lists secrets or paths at the given prefix.
 	List(ctx context.Context, path string) ([]ListEntry, error)

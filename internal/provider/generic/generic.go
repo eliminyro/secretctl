@@ -33,7 +33,9 @@ func (p *Provider) Validate(_ context.Context) error {
 	return nil
 }
 
-func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provider.Secret, error) {
+func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	path := req.Path
+	field := req.Field
 	if p.fetchCmd == "" {
 		return nil, fmt.Errorf("generic: fetchCmd is empty")
 	}

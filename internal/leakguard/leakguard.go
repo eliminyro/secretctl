@@ -66,6 +66,7 @@ var DefaultBlockedPrefixes = []string{
 type Guard struct {
 	allowed []string
 	blocked []string
+	noop    bool
 }
 
 // New creates a Guard with the given allowed and blocked prefixes.
@@ -82,8 +83,16 @@ func DefaultGuard() *Guard {
 	return New(DefaultAllowedPrefixes, DefaultBlockedPrefixes)
 }
 
+// NoopGuard creates a Guard that allows everything. Used with --unsafe.
+func NoopGuard() *Guard {
+	return &Guard{noop: true}
+}
+
 // Check returns nil if the command is allowed, or an error describing why it's blocked.
 func (g *Guard) Check(command string) error {
+	if g.noop {
+		return nil
+	}
 	cmd := extractCommand(command)
 	if cmd == "" {
 		return fmt.Errorf("empty command")

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 // fakeGitLab sets up a test HTTP server that mimics GitLab API endpoints.
@@ -125,7 +127,7 @@ func TestFetchProjectVariable(t *testing.T) {
 	defer srv.Close()
 
 	p := New("test-token", srv.URL)
-	secret, err := p.Fetch(context.Background(), "myproject/DB_PASSWORD", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "myproject/DB_PASSWORD"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -146,7 +148,7 @@ func TestFetchGroupVariable(t *testing.T) {
 	defer srv.Close()
 
 	p := New("test-token", srv.URL)
-	secret, err := p.Fetch(context.Background(), "group/mygroup/DEPLOY_KEY", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "group/mygroup/DEPLOY_KEY"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -161,7 +163,7 @@ func TestFetchNonexistent(t *testing.T) {
 	defer srv.Close()
 
 	p := New("test-token", srv.URL)
-	_, err := p.Fetch(context.Background(), "myproject/MISSING", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "myproject/MISSING"})
 	if err == nil {
 		t.Error("expected error for nonexistent variable")
 	}
@@ -169,7 +171,7 @@ func TestFetchNonexistent(t *testing.T) {
 
 func TestFetchInvalidPath(t *testing.T) {
 	p := New("token", "")
-	_, err := p.Fetch(context.Background(), "noslash", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "noslash"})
 	if err == nil {
 		t.Error("expected error for invalid path")
 	}
@@ -177,7 +179,7 @@ func TestFetchInvalidPath(t *testing.T) {
 
 func TestFetchEmptyPath(t *testing.T) {
 	p := New("token", "")
-	_, err := p.Fetch(context.Background(), "", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{})
 	if err == nil {
 		t.Error("expected error for empty path")
 	}
@@ -260,7 +262,7 @@ func TestFetchBadJSON(t *testing.T) {
 	defer srv.Close()
 
 	p := New("token", srv.URL)
-	_, err := p.Fetch(context.Background(), "project/VAR", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "project/VAR"})
 	if err == nil {
 		t.Error("expected error for bad JSON response")
 	}
@@ -287,7 +289,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Fetch(ctx, "myproject/DB_PASSWORD", "")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "myproject/DB_PASSWORD"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
 	}

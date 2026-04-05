@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/eliminyro/secretctl/internal/provider"
 )
 
 func fakeK8s(t *testing.T) *httptest.Server {
@@ -105,7 +107,7 @@ func TestFetchField(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token", "default")
-	secret, err := p.Fetch(context.Background(), "my-secret/username", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret", Field: "username"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -123,7 +125,7 @@ func TestFetchFieldViaParam(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token", "default")
-	secret, err := p.Fetch(context.Background(), "my-secret", "password")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret", Field: "password"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -138,7 +140,7 @@ func TestFetchAllFields(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token", "default")
-	secret, err := p.Fetch(context.Background(), "my-secret", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret"})
 	if err != nil {
 		t.Fatalf("Fetch all: %v", err)
 	}
@@ -160,7 +162,7 @@ func TestFetchNonexistent(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token", "default")
-	_, err := p.Fetch(context.Background(), "nonexistent", "key")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "nonexistent", Field: "key"})
 	if err == nil {
 		t.Error("expected error for nonexistent secret")
 	}
@@ -171,7 +173,7 @@ func TestFetchMissingField(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token", "default")
-	_, err := p.Fetch(context.Background(), "my-secret", "missing_key")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "my-secret", Field: "missing_key"})
 	if err == nil {
 		t.Error("expected error for missing field")
 	}
@@ -182,7 +184,7 @@ func TestFetchEmptyName(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "test-token", "default")
-	_, err := p.Fetch(context.Background(), "", "field")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Field: "field"})
 	if err == nil {
 		t.Error("expected error for empty secret name")
 	}
@@ -201,7 +203,7 @@ func TestFetchBase64Decoding(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "token", "default")
-	secret, err := p.Fetch(context.Background(), "bin-secret/cert", "")
+	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "bin-secret", Field: "cert"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
@@ -217,7 +219,7 @@ func TestFetchBadJSON(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "token", "default")
-	_, err := p.Fetch(context.Background(), "s/f", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "s", Field: "f"})
 	if err == nil {
 		t.Error("expected error for bad JSON")
 	}
@@ -233,7 +235,7 @@ func TestFetchBadBase64(t *testing.T) {
 	defer srv.Close()
 
 	p := New(srv.URL, "token", "default")
-	_, err := p.Fetch(context.Background(), "bad/key", "")
+	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "bad", Field: "key"})
 	if err == nil {
 		t.Error("expected error for bad base64")
 	}
@@ -314,26 +316,8 @@ func TestFetchCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := p.Fetch(ctx, "my-secret/username", "")
+	_, err := p.Fetch(ctx, provider.FetchRequest{Path: "my-secret", Field: "username"})
 	if err == nil {
 		t.Error("expected error for cancelled context")
-	}
-}
-
-func TestParsePath(t *testing.T) {
-	cases := []struct {
-		input       string
-		name, field string
-	}{
-		{"my-secret/username", "my-secret", "username"},
-		{"my-secret", "my-secret", ""},
-		{"my-secret/nested/key", "my-secret", "nested/key"},
-	}
-
-	for _, tc := range cases {
-		name, field := parsePath(tc.input)
-		if name != tc.name || field != tc.field {
-			t.Errorf("parsePath(%q) = (%q, %q), want (%q, %q)", tc.input, name, field, tc.name, tc.field)
-		}
 	}
 }

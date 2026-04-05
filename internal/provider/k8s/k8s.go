@@ -60,18 +60,20 @@ func (p *Provider) Validate(ctx context.Context) error {
 	return nil
 }
 
-func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provider.Secret, error) {
-	name, keyInSecret := parsePath(path)
+func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	name := req.Path
+	field := req.Field
+
 	if name == "" {
 		return nil, fmt.Errorf("k8s: empty secret name")
 	}
 
-	// If field is provided via the field parameter, use it; otherwise use the key from path.
-	if field == "" {
-		field = keyInSecret
+	ns := req.Namespace
+	if ns == "" {
+		ns = p.namespace
 	}
 
-	url := fmt.Sprintf("%s/api/v1/namespaces/%s/secrets/%s", p.apiServer, p.namespace, name)
+	url := fmt.Sprintf("%s/api/v1/namespaces/%s/secrets/%s", p.apiServer, ns, name)
 	body, err := p.doGet(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("k8s: fetching secret %s: %w", name, err)
@@ -98,7 +100,7 @@ func (p *Provider) Fetch(ctx context.Context, path string, field string) (*provi
 			return nil, fmt.Errorf("k8s: marshaling all fields: %w", err)
 		}
 		return &provider.Secret{
-			Name:  path,
+			Name:  name,
 			Value: string(allJSON),
 		}, nil
 	}
@@ -186,11 +188,4 @@ func (p *Provider) doGet(ctx context.Context, url string) ([]byte, error) {
 	}
 
 	return io.ReadAll(resp.Body)
-}
-
-// parsePath splits "secret_name/field" into name and field.
-// If no "/" is present, field is empty.
-func parsePath(path string) (name, field string) {
-	name, field, _ = strings.Cut(path, "/")
-	return name, field
 }
