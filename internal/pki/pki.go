@@ -35,7 +35,7 @@ type Files struct {
 // Returns the paths to all generated files.
 // EnsurePKI checks if certs exist in dir; if not, generates a full PKI.
 // sans specifies the DNS names for the server certificate.
-func EnsurePKI(dir string, sans []string) (*Files, error) {
+func EnsurePKI(dir string, sans []string, clientCN string) (*Files, error) {
 	files := &Files{
 		CACert:     filepath.Join(dir, "ca.crt"),
 		CAKey:      filepath.Join(dir, "ca.key"),
@@ -71,7 +71,7 @@ func EnsurePKI(dir string, sans []string) (*Files, error) {
 		return nil, fmt.Errorf("writing server cert: %w", err)
 	}
 
-	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false, nil)
+	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, clientCN, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("generating client cert: %w", err)
 	}
@@ -84,7 +84,7 @@ func EnsurePKI(dir string, sans []string) (*Files, error) {
 
 // RotateCerts regenerates server and client certs using the existing CA.
 // The CA cert/key must already exist in dir.
-func RotateCerts(dir string, sans []string) (*Files, error) {
+func RotateCerts(dir string, sans []string, clientCN string) (*Files, error) {
 	files := &Files{
 		CACert:     filepath.Join(dir, "ca.crt"),
 		CAKey:      filepath.Join(dir, "ca.key"),
@@ -107,7 +107,7 @@ func RotateCerts(dir string, sans []string) (*Files, error) {
 		return nil, fmt.Errorf("writing server cert: %w", err)
 	}
 
-	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, "secretctl-client", false, nil)
+	clientKey, clientCertPEM, err := generateSignedCert(caCert, caKey, clientCN, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("generating client cert: %w", err)
 	}
