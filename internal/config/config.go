@@ -4,9 +4,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
+
+type CacheConfig struct {
+	Enabled     bool                     `yaml:"enabled"`
+	DefaultTTL  time.Duration            `yaml:"default_ttl"`
+	ProviderTTL map[string]time.Duration `yaml:"provider_ttl"`
+}
 
 type Config struct {
 	Server    ServerConfig  `yaml:"server"`
@@ -16,6 +23,7 @@ type Config struct {
 	Providers []ProviderRef `yaml:"providers"`
 	Notify    NotifyConfig  `yaml:"notify"`
 	Remote    RemoteConfig  `yaml:"remote"`
+	Cache     CacheConfig   `yaml:"cache"`
 }
 
 type RemoteConfig struct {
@@ -99,6 +107,10 @@ func Defaults() Config {
 		},
 		Store: StoreConfig{
 			LocalPath: filepath.Join(home, ".local", "share", "secretctl", "cache.db"),
+		},
+		Cache: CacheConfig{
+			Enabled:    true,
+			DefaultTTL: 15 * time.Minute,
 		},
 	}
 }
