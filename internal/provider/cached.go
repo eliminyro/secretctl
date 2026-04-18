@@ -38,6 +38,10 @@ func (c *cachedProvider) Rotate(ctx context.Context, p string) (*Secret, error) 
 func (c *cachedProvider) Revoke(ctx context.Context, p string) error { return c.real.Revoke(ctx, p) }
 func (c *cachedProvider) CacheKey(req FetchRequest) string           { return c.real.CacheKey(req) }
 
+// IsCachedProvider is a test-only hook to identify wrapped providers via
+// a type assertion. Exposes nothing useful to callers.
+func (c *cachedProvider) IsCachedProvider() {}
+
 func (c *cachedProvider) Fetch(ctx context.Context, req FetchRequest) (*Secret, error) {
 	key := c.real.CacheKey(req)
 	pname := c.real.Name()

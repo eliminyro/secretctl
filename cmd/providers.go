@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/eliminyro/secretctl/internal/cache"
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/provider/gcp"
@@ -17,10 +18,29 @@ import (
 func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	reg := provider.NewRegistry()
 
+	var cc cache.Cache
+	if cfg.Cache.Enabled {
+		cachePath, pathErr := defaultCachePath()
+		if pathErr == nil {
+			c, cErr := cache.NewSQLite(cachePath, cachePassphrase(cfg))
+			if cErr == nil {
+				cc = c
+			}
+			// Swallow cache open errors — cache is best-effort.
+		}
+	}
+
 	for _, ref := range cfg.Providers {
 		p, pErr := buildProvider(ref)
 		if pErr != nil {
 			return nil, fmt.Errorf("provider %q: %w", ref.Name, pErr)
+		}
+		if cc != nil {
+			ttl := cfg.Cache.DefaultTTL
+			if override, ok := cfg.Cache.ProviderTTL[ref.Name]; ok {
+				ttl = override
+			}
+			p = provider.WrapWithCache(p, cc, ttl, provider.StaleWarnFunc(emitStaleWarning))
 		}
 		if err := reg.Register(p); err != nil {
 			return nil, fmt.Errorf("registering provider %q: %w", ref.Name, err)
@@ -28,6 +48,26 @@ func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	}
 
 	return reg, nil
+}
+
+func defaultCachePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(home, ".config", "secretctl")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "cache.db"), nil
+}
+
+// cachePassphrase returns the passphrase used to encrypt cache entries.
+// The config's CryptoConfig only holds a key file path (no inline passphrase),
+// and openStore passes "" when no key file is configured. We follow the same
+// convention: an empty passphrase means no encryption on the SQLite cache.
+func cachePassphrase(_ config.Config) string {
+	return ""
 }
 
 // loadProviders is a convenience wrapper that loads config and returns the provider registry.

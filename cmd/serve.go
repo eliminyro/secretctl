@@ -99,7 +99,6 @@ func runServe(cmd *cobra.Command, args []string) error {
 	return srv.Run(cmd.Context())
 }
 
-
 func envOrDefault(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
