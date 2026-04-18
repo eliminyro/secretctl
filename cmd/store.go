@@ -1,14 +1,17 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/eliminyro/secretctl/internal/config"
+	"github.com/eliminyro/secretctl/internal/pki"
 	"github.com/eliminyro/secretctl/internal/store"
 	"github.com/eliminyro/secretctl/internal/store/httpstore"
+	"github.com/eliminyro/secretctl/internal/store/pgstore"
 	"github.com/eliminyro/secretctl/internal/store/sqlitestore"
 	"github.com/eliminyro/secretctl/internal/store/syncstore"
 )
@@ -66,4 +69,58 @@ func loadStore() (store.Store, error) {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}
 	return loadStoreFromConfig(cfg)
+}
+
+// openStore opens the appropriate store backend (postgres or sqlite) based on config.
+// Used by the serve command to initialize the HTTP server's backing store.
+func openStore(ctx context.Context, cfg config.Config) (store.Store, error) {
+	backend := cfg.Server.DBBackend
+	if backend == "" {
+		backend = envOrDefault("DB_BACKEND", "sqlite")
+	}
+
+	switch backend {
+	case "postgres":
+		dsn := cfg.Server.DSN
+		if dsn == "" {
+			dsn = os.Getenv("DATABASE_URL")
+		}
+		if dsn == "" {
+			return nil, fmt.Errorf("postgres backend requires a DSN (set server.dsn, --dsn, or DATABASE_URL)")
+		}
+		if cfg.Server.MTLS.Enabled {
+			files := &pki.Files{
+				CACert:     cfg.Server.MTLS.CertsDir + "/ca.crt",
+				ClientCert: cfg.Server.MTLS.CertsDir + "/client.crt",
+				ClientKey:  cfg.Server.MTLS.CertsDir + "/client.key",
+			}
+			dsn = appendSSLParams(dsn, files)
+		}
+		return pgstore.New(ctx, dsn)
+
+	case "sqlite":
+		dbPath := cfg.Server.DSN
+		if dbPath == "" {
+			dbPath = cfg.Store.LocalPath
+		}
+		if dbPath == "" {
+			return nil, fmt.Errorf("no database path configured (set server.dsn or store.local_path)")
+		}
+		return sqlitestore.New(dbPath, "")
+
+	default:
+		return nil, fmt.Errorf("unknown db-backend %q (expected sqlite or postgres)", backend)
+	}
+}
+
+func appendSSLParams(dsn string, files *pki.Files) string {
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	return dsn + sep +
+		"sslmode=verify-full" +
+		"&sslcert=" + files.ClientCert +
+		"&sslkey=" + files.ClientKey +
+		"&sslrootcert=" + files.CACert
 }

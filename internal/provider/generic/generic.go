@@ -76,3 +76,7 @@ func (p *Provider) Rotate(_ context.Context, _ string) (*provider.Secret, error)
 func (p *Provider) Revoke(_ context.Context, _ string) error {
 	return fmt.Errorf("generic: Revoke not implemented")
 }
+
+func (p *Provider) CacheKey(req provider.FetchRequest) string {
+	return req.Path + ":" + req.Field
+}

@@ -421,6 +421,23 @@ func TestFetchCancelledContext(t *testing.T) {
 	}
 }
 
+func TestVaultCacheKey(t *testing.T) {
+	p := New("https://example", "token")
+	tests := []struct {
+		req  provider.FetchRequest
+		want string
+	}{
+		{provider.FetchRequest{Path: "ansible@common", Field: "api_key"}, "ansible@common:api_key"},
+		{provider.FetchRequest{Path: "ansible@common", Field: ""}, "ansible@common:"},
+	}
+	for _, tc := range tests {
+		got := p.CacheKey(tc.req)
+		if got != tc.want {
+			t.Errorf("CacheKey(%+v) = %q, want %q", tc.req, got, tc.want)
+		}
+	}
+}
+
 func TestParsePath(t *testing.T) {
 	cases := []struct {
 		input       string

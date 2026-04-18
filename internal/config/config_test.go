@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestDefaults(t *testing.T) {
@@ -128,6 +129,48 @@ func TestLoadEmptyFile(t *testing.T) {
 	// Should still have defaults since empty YAML doesn't override anything
 	if cfg.Server.Addr != ":8400" {
 		t.Errorf("expected default addr :8400 for empty file, got %s", cfg.Server.Addr)
+	}
+}
+
+func TestLoadCacheSection(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	yaml := `
+cache:
+  enabled: true
+  default_ttl: 15m
+  provider_ttl:
+    vault: 5m
+    gcp: 1h
+`
+	if err := os.WriteFile(path, []byte(yaml), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Cache.Enabled {
+		t.Error("cache.enabled should be true")
+	}
+	if cfg.Cache.DefaultTTL != 15*time.Minute {
+		t.Errorf("default_ttl: got %v, want 15m", cfg.Cache.DefaultTTL)
+	}
+	if cfg.Cache.ProviderTTL["vault"] != 5*time.Minute {
+		t.Errorf("provider_ttl.vault: got %v, want 5m", cfg.Cache.ProviderTTL["vault"])
+	}
+	if cfg.Cache.ProviderTTL["gcp"] != time.Hour {
+		t.Errorf("provider_ttl.gcp: got %v, want 1h", cfg.Cache.ProviderTTL["gcp"])
+	}
+}
+
+func TestDefaultsHasCacheEnabled(t *testing.T) {
+	d := Defaults()
+	if !d.Cache.Enabled {
+		t.Error("defaults: cache should be enabled")
+	}
+	if d.Cache.DefaultTTL != 15*time.Minute {
+		t.Errorf("defaults: default_ttl = %v, want 15m", d.Cache.DefaultTTL)
 	}
 }
 

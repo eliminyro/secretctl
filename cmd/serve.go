@@ -4,18 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/eliminyro/secretctl/internal/config"
-	"github.com/eliminyro/secretctl/internal/pki"
 	"github.com/eliminyro/secretctl/internal/server"
-	"github.com/eliminyro/secretctl/internal/store"
 	"github.com/eliminyro/secretctl/internal/store/encstore"
-	"github.com/eliminyro/secretctl/internal/store/pgstore"
-	"github.com/eliminyro/secretctl/internal/store/sqlitestore"
 )
 
 var serveCmd = &cobra.Command{
@@ -102,58 +97,6 @@ func runServe(cmd *cobra.Command, args []string) error {
 	srv.SetHandler(router)
 
 	return srv.Run(cmd.Context())
-}
-
-func openStore(ctx context.Context, cfg config.Config) (store.Store, error) {
-	backend := cfg.Server.DBBackend
-	if backend == "" {
-		backend = envOrDefault("DB_BACKEND", "sqlite")
-	}
-
-	switch backend {
-	case "postgres":
-		dsn := cfg.Server.DSN
-		if dsn == "" {
-			dsn = os.Getenv("DATABASE_URL")
-		}
-		if dsn == "" {
-			return nil, fmt.Errorf("postgres backend requires a DSN (set server.dsn, --dsn, or DATABASE_URL)")
-		}
-		if cfg.Server.MTLS.Enabled {
-			files := &pki.Files{
-				CACert:     cfg.Server.MTLS.CertsDir + "/ca.crt",
-				ClientCert: cfg.Server.MTLS.CertsDir + "/client.crt",
-				ClientKey:  cfg.Server.MTLS.CertsDir + "/client.key",
-			}
-			dsn = appendSSLParams(dsn, files)
-		}
-		return pgstore.New(ctx, dsn)
-
-	case "sqlite":
-		dbPath := cfg.Server.DSN
-		if dbPath == "" {
-			dbPath = cfg.Store.LocalPath
-		}
-		if dbPath == "" {
-			return nil, fmt.Errorf("no database path configured (set server.dsn or store.local_path)")
-		}
-		return sqlitestore.New(dbPath, "")
-
-	default:
-		return nil, fmt.Errorf("unknown db-backend %q (expected sqlite or postgres)", backend)
-	}
-}
-
-func appendSSLParams(dsn string, files *pki.Files) string {
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	return dsn + sep +
-		"sslmode=verify-full" +
-		"&sslcert=" + files.ClientCert +
-		"&sslkey=" + files.ClientKey +
-		"&sslrootcert=" + files.CACert
 }
 
 func envOrDefault(key, fallback string) string {

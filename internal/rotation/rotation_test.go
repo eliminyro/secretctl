@@ -48,6 +48,9 @@ func (s *stubProvider) Rotate(ctx context.Context, path string) (*provider.Secre
 	return &provider.Secret{Name: path, Value: s.rotateVal, Version: "2"}, nil
 }
 func (s *stubProvider) Revoke(ctx context.Context, path string) error { return nil }
+func (s *stubProvider) CacheKey(req provider.FetchRequest) string {
+	return req.Path + ":" + req.Field
+}
 
 // --- helpers ---
 
