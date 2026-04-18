@@ -19,10 +19,9 @@ func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	reg := provider.NewRegistry()
 
 	var cc cache.Cache
-	if cfg.Cache.Enabled {
-		cachePath, pathErr := defaultCachePath()
-		if pathErr == nil {
-			c, cErr := cache.NewSQLite(cachePath, cachePassphrase(cfg))
+	if cfg.Cache.Enabled && cfg.Store.LocalPath != "" {
+		if err := os.MkdirAll(filepath.Dir(cfg.Store.LocalPath), 0o700); err == nil {
+			c, cErr := cache.NewSQLite(cfg.Store.LocalPath, cachePassphrase(cfg))
 			if cErr == nil {
 				cc = c
 			}
@@ -48,18 +47,6 @@ func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	}
 
 	return reg, nil
-}
-
-func defaultCachePath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(home, ".config", "secretctl")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "cache.db"), nil
 }
 
 // cachePassphrase returns the passphrase used to encrypt cache entries.
