@@ -63,11 +63,19 @@ func defaultCachePath() (string, error) {
 }
 
 // cachePassphrase returns the passphrase used to encrypt cache entries.
-// The config's CryptoConfig only holds a key file path (no inline passphrase),
-// and openStore passes "" when no key file is configured. We follow the same
-// convention: an empty passphrase means no encryption on the SQLite cache.
-func cachePassphrase(_ config.Config) string {
-	return ""
+// Reads from cfg.Crypto.KeyFile using the same convention as
+// loadLocalStoreFromConfig. Returns "" if no key file is configured or
+// unreadable — cache entries then store unencrypted, matching openStore
+// behavior when the key file is absent.
+func cachePassphrase(cfg config.Config) string {
+	if cfg.Crypto.KeyFile == "" {
+		return ""
+	}
+	data, err := os.ReadFile(cfg.Crypto.KeyFile)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
 
 // loadProviders is a convenience wrapper that loads config and returns the provider registry.
