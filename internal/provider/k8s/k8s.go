@@ -166,6 +166,10 @@ func (p *Provider) Revoke(_ context.Context, _ string) error {
 	return fmt.Errorf("k8s: Revoke not implemented")
 }
 
+func (p *Provider) CacheKey(req provider.FetchRequest) string {
+	return req.Namespace + "/" + req.Path + ":" + req.Field
+}
+
 // --- types ---
 
 type k8sSecret struct {

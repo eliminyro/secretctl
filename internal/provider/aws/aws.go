@@ -153,6 +153,10 @@ func (p *Provider) Revoke(ctx context.Context, path string) error {
 	return fmt.Errorf("aws: Revoke not implemented")
 }
 
+func (p *Provider) CacheKey(req provider.FetchRequest) string {
+	return req.Path + ":" + req.Field
+}
+
 // --- helpers ---
 
 // doRequest performs a signed AWS JSON API request.

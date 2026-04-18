@@ -192,3 +192,15 @@ func (p *Provider) Rotate(_ context.Context, _ string) (*provider.Secret, error)
 func (p *Provider) Revoke(_ context.Context, _ string) error {
 	return fmt.Errorf("gcp: Revoke not implemented")
 }
+
+func (p *Provider) CacheKey(req provider.FetchRequest) string {
+	project := req.Project
+	if project == "" {
+		project = p.projectID
+	}
+	version := req.Version
+	if version == "" {
+		version = "latest"
+	}
+	return project + "/" + req.Path + ":" + version + ":" + req.Field
+}

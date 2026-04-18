@@ -351,3 +351,22 @@ func TestRevokeNotImplemented(t *testing.T) {
 		t.Error("expected not-implemented error for Revoke")
 	}
 }
+
+func TestGCPCacheKey(t *testing.T) {
+	p := NewWithClient("default-project", &mockClient{})
+	tests := []struct {
+		req  provider.FetchRequest
+		want string
+	}{
+		{provider.FetchRequest{Path: "secret-a", Version: "latest"}, "default-project/secret-a:latest:"},
+		{provider.FetchRequest{Path: "secret-b", Project: "other", Version: "3", Field: "user"},
+			"other/secret-b:3:user"},
+		{provider.FetchRequest{Path: "secret-c"}, "default-project/secret-c:latest:"},
+	}
+	for _, tc := range tests {
+		got := p.CacheKey(tc.req)
+		if got != tc.want {
+			t.Errorf("CacheKey(%+v) = %q, want %q", tc.req, got, tc.want)
+		}
+	}
+}

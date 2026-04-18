@@ -21,6 +21,7 @@ func (s *stub) Rotate(context.Context, string) (*Secret, error) {
 	return nil, errors.New("not implemented")
 }
 func (s *stub) Revoke(context.Context, string) error { return errors.New("not implemented") }
+func (s *stub) CacheKey(req FetchRequest) string     { return req.Path + ":" + req.Field }
 
 func TestRegistryRegisterAndGet(t *testing.T) {
 	r := NewRegistry()

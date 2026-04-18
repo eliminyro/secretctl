@@ -58,6 +58,10 @@ type Provider interface {
 
 	// Revoke invalidates the secret at the given path.
 	Revoke(ctx context.Context, path string) error
+
+	// CacheKey returns a deterministic key string for the given FetchRequest.
+	// Used by the cache wrapper to deduplicate identical fetches.
+	CacheKey(req FetchRequest) string
 }
 
 // Registry holds all registered providers.
