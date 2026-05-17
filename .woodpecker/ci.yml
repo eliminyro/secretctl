@@ -83,14 +83,16 @@ steps:
     environment:
       CGO_ENABLED: "1"
       SECRETCTL_E2E: "1"
-      KUBECONFIG: /kube/kubeconfig
+      KUBECONFIG: /tmp/kubeconfig
     volumes:
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
       - /tmp/secretctl-ci/k3s:/kube
     commands:
       - 'for i in $(seq 1 60); do [ -s /kube/kubeconfig ] && break; sleep 2; done; [ -s /kube/kubeconfig ] || { echo "k3s never produced kubeconfig (timed out after 120s)"; exit 1; }'
-      - 'sed -i "s|server: https://[^[:space:]]*|server: https://k3s:6443|" /kube/kubeconfig'
+      - 'cp /kube/kubeconfig /tmp/kubeconfig'
+      - 'sed -i "s|https://127.0.0.1:6443|https://k3s:6443|g" /tmp/kubeconfig'
+      - 'grep -q "https://k3s:6443" /tmp/kubeconfig || { echo "sed did not rewrite server URL"; cat /tmp/kubeconfig; exit 1; }'
       - 'which kubectl || (curl -sLo /usr/local/bin/kubectl https://dl.k8s.io/release/v1.31.5/bin/linux/amd64/kubectl && chmod +x /usr/local/bin/kubectl)'
       - 'for i in $(seq 1 60); do kubectl get nodes 2>/dev/null && break; sleep 2; done; kubectl get nodes || { echo "k3s api never became ready (timed out after 120s)"; exit 1; }'
       - go install .
