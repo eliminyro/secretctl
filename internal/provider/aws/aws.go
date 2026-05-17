@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,21 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/provider"
 )
+
+// newClientRequestToken returns a UUIDv4 suitable for the AWS Secrets
+// Manager ClientRequestToken parameter on CreateSecret / PutSecretValue.
+// AWS docs mark this as optional, but localstack (and some real-account
+// configurations) enforce it. Per-request UUIDs preserve idempotency
+// semantics — duplicate calls with the same token are deduped server-side.
+func newClientRequestToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
 
 // Provider implements provider.Provider for AWS Secrets Manager.
 type Provider struct {
@@ -144,6 +160,201 @@ func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry,
 
 	return entries, nil
 }
+
+// Put creates or updates a secret in AWS Secrets Manager. Path is the
+// secret name (or ARN). --field arguments are JSON-encoded into a single
+// SecretString payload for parity with KV-shaped backends; --value writes
+// raw bytes. The two are mutually exclusive.
+//
+// Flow: try PutSecretValue first; on ResourceNotFoundException, fall back
+// to CreateSecret with the initial value.
+func (p *Provider) Put(ctx context.Context, req provider.PutRequest) (*provider.Secret, error) {
+	if req.Path == "" {
+		return nil, fmt.Errorf("aws: empty secret name")
+	}
+	if len(req.Value) > 0 && len(req.Payload) > 0 {
+		return nil, fmt.Errorf("aws: --value and --field are mutually exclusive")
+	}
+	var secretString string
+	if len(req.Payload) > 0 {
+		b, err := json.Marshal(req.Payload)
+		if err != nil {
+			return nil, fmt.Errorf("aws: marshaling payload: %w", err)
+		}
+		secretString = string(b)
+	} else if len(req.Value) > 0 {
+		secretString = string(req.Value)
+	} else {
+		return nil, fmt.Errorf("aws: no payload (use --value or --field)")
+	}
+
+	tok, err := newClientRequestToken()
+	if err != nil {
+		return nil, fmt.Errorf("aws: generating client request token: %w", err)
+	}
+
+	// Try PutSecretValue first — this is the common case (secret exists).
+	putPayload := fmt.Sprintf(`{"SecretId":%q,"SecretString":%q,"ClientRequestToken":%q}`,
+		req.Path, secretString, tok)
+	body, err := p.doRequest(ctx, "secretsmanager.PutSecretValue", putPayload)
+	if err == nil {
+		return parseAWSWriteResponse(body, req.Path)
+	}
+	if !isAWSResourceNotFound(err) {
+		return nil, fmt.Errorf("aws: put %s: %w", req.Path, err)
+	}
+
+	// Fall back to CreateSecret.
+	createPayload := fmt.Sprintf(`{"Name":%q,"SecretString":%q,"ClientRequestToken":%q}`,
+		req.Path, secretString, tok)
+	body, err = p.doRequest(ctx, "secretsmanager.CreateSecret", createPayload)
+	if err != nil {
+		return nil, fmt.Errorf("aws: create %s: %w", req.Path, err)
+	}
+	return parseAWSWriteResponse(body, req.Path)
+}
+
+// parseAWSWriteResponse pulls out {Name, VersionId} from a CreateSecret /
+// PutSecretValue response. Shared by Put and Patch.
+func parseAWSWriteResponse(body []byte, fallbackName string) (*provider.Secret, error) {
+	var resp struct {
+		Name      string `json:"Name"`
+		VersionId string `json:"VersionId"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("aws: parsing write response: %w", err)
+	}
+	name := resp.Name
+	if name == "" {
+		name = fallbackName
+	}
+	return &provider.Secret{Name: name, Version: resp.VersionId}, nil
+}
+
+// isAWSResourceNotFound detects ResourceNotFoundException from AWS error
+// bodies. AWS embeds the exception type either in the body JSON
+// ("__type":"ResourceNotFoundException") or in the error message.
+func isAWSResourceNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "ResourceNotFoundException")
+}
+
+// Patch applies a partial update by reading the latest SecretString,
+// parsing it as a JSON map, merging req.Updates (nil pointer removes the
+// key), then writing via PutSecretValue. Non-atomic — concurrent patches
+// against the same secret can drop deltas (documented spec §5 limitation).
+// Existing non-JSON payloads error out — there's no merge semantics there.
+func (p *Provider) Patch(ctx context.Context, req provider.PatchRequest) (*provider.Secret, error) {
+	if req.Path == "" {
+		return nil, fmt.Errorf("aws: empty secret name")
+	}
+	if len(req.Updates) == 0 {
+		return nil, fmt.Errorf("aws: empty updates")
+	}
+
+	// 1. Fetch latest.
+	getPayload := fmt.Sprintf(`{"SecretId":%q}`, req.Path)
+	body, err := p.doRequest(ctx, "secretsmanager.GetSecretValue", getPayload)
+	if err != nil {
+		return nil, fmt.Errorf("aws: patch %s: fetching latest: %w", req.Path, err)
+	}
+	var getResp struct {
+		SecretString string `json:"SecretString"`
+	}
+	if jerr := json.Unmarshal(body, &getResp); jerr != nil {
+		return nil, fmt.Errorf("aws: patch %s: parsing fetch response: %w", req.Path, jerr)
+	}
+
+	// 2. Parse as JSON map.
+	current := map[string]any{}
+	if getResp.SecretString != "" {
+		if jerr := json.Unmarshal([]byte(getResp.SecretString), &current); jerr != nil {
+			return nil, fmt.Errorf("aws: patch %s: existing payload is not a JSON map (use --value to overwrite)", req.Path)
+		}
+	}
+
+	// 3. Merge updates: nil pointer → remove, non-nil → set.
+	for k, v := range req.Updates {
+		if v == nil {
+			delete(current, k)
+		} else {
+			current[k] = *v
+		}
+	}
+
+	// 4. Marshal and PutSecretValue.
+	merged, err := json.Marshal(current)
+	if err != nil {
+		return nil, fmt.Errorf("aws: patch %s: marshaling merged payload: %w", req.Path, err)
+	}
+	tok, err := newClientRequestToken()
+	if err != nil {
+		return nil, fmt.Errorf("aws: patch %s: %w", req.Path, err)
+	}
+	putPayload := fmt.Sprintf(`{"SecretId":%q,"SecretString":%q,"ClientRequestToken":%q}`,
+		req.Path, string(merged), tok)
+	body, err = p.doRequest(ctx, "secretsmanager.PutSecretValue", putPayload)
+	if err != nil {
+		return nil, fmt.Errorf("aws: patch %s: %w", req.Path, err)
+	}
+	return parseAWSWriteResponse(body, req.Path)
+}
+
+// awsRecoveryWindowDays is the default soft-delete recovery window. AWS
+// requires a minimum of 7 and a maximum of 30 days.
+const awsRecoveryWindowDays = 30
+
+// Delete removes a secret from AWS Secrets Manager. AWS supports two delete
+// modes:
+//
+//	Permanent=false (default) → soft-delete with a recovery window (30 days
+//	                            by default); restorable via RestoreSecret.
+//	Permanent=true OR
+//	Version="all"             → ForceDeleteWithoutRecovery=true; bypasses
+//	                            the recovery window entirely.
+//
+// AWS Secrets Manager does NOT support per-version deletion through the
+// standard API, so `--version N` (for N != "all") is rejected.
+func (p *Provider) Delete(ctx context.Context, req provider.DeleteRequest) error {
+	if req.Path == "" {
+		return fmt.Errorf("aws: empty secret name")
+	}
+
+	// AWS doesn't support per-version delete. Accept only "", "latest", "all".
+	switch req.Version {
+	case "", "latest", "all":
+		// ok
+	default:
+		return fmt.Errorf("aws: per-version delete not supported (--version=%q); use --permanent or --version=all", req.Version)
+	}
+
+	force := req.Permanent || req.Version == "all"
+	var payload string
+	if force {
+		payload = fmt.Sprintf(`{"SecretId":%q,"ForceDeleteWithoutRecovery":true}`, req.Path)
+	} else {
+		payload = fmt.Sprintf(`{"SecretId":%q,"RecoveryWindowInDays":%d}`, req.Path, awsRecoveryWindowDays)
+	}
+	if _, err := p.doRequest(ctx, "secretsmanager.DeleteSecret", payload); err != nil {
+		return fmt.Errorf("aws: delete %s: %w", req.Path, err)
+	}
+	return nil
+}
+
+// Supports reports which write verbs this provider implements.
+func (p *Provider) Supports(verb string) bool {
+	switch verb {
+	case "put", "patch", "delete":
+		return true
+	default:
+		return false
+	}
+}
+
+// Compile-time guard that *Provider satisfies provider.Writer.
+var _ provider.Writer = (*Provider)(nil)
 
 func (p *Provider) Rotate(ctx context.Context, path string) (*provider.Secret, error) {
 	return nil, fmt.Errorf("aws: Rotate not implemented")
