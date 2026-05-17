@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 )
@@ -109,4 +110,79 @@ func (r *Registry) List() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// ErrNotSupported indicates a verb that the provider cannot perform.
+// Detect with errors.Is(err, ErrNotSupported).
+var ErrNotSupported = errors.New("operation not supported by provider")
+
+// ErrAuth indicates an authentication or authorization failure.
+// Providers should wrap auth-related backend errors with this sentinel.
+var ErrAuth = errors.New("authentication or authorization failed")
+
+// PutRequest carries fields needed for a full-overwrite write.
+// Payload (KV-shaped) and Value (opaque blob) are mutually exclusive;
+// each provider documents which it accepts.
+type PutRequest struct {
+	Path    string
+	Payload map[string]string // KV-shaped backends (Vault, K8s)
+	Value   []byte            // opaque-blob backends (GitHub Actions, GCP, AWS, GitLab var value)
+	Meta    map[string]string
+
+	Project   string // GCP
+	Region    string // AWS
+	Namespace string // K8s
+}
+
+// PatchRequest carries partial updates. A nil pointer in Updates means
+// "remove this key"; a non-nil pointer means "set to this value".
+type PatchRequest struct {
+	Path    string
+	Updates map[string]*string
+	Meta    map[string]string
+
+	Project, Region, Namespace string
+}
+
+// DeleteRequest targets a deletion. Version == "" or "latest" means latest;
+// "all" means the entire secret resource; "N" means version N.
+type DeleteRequest struct {
+	Path      string
+	Version   string
+	Permanent bool
+
+	Project, Region, Namespace string
+}
+
+// Writer is the optional write surface. A provider opts in by implementing
+// all four methods. Supports lets the engine probe per-verb support without
+// performing a round-trip.
+type Writer interface {
+	Put(ctx context.Context, req PutRequest) (*Secret, error)
+	Patch(ctx context.Context, req PatchRequest) (*Secret, error)
+	Delete(ctx context.Context, req DeleteRequest) error
+	Supports(verb string) bool
+}
+
+// Capabilities is a derived snapshot of what a provider can do.
+type Capabilities struct {
+	CanRead   bool
+	CanPut    bool
+	CanPatch  bool
+	CanDelete bool
+}
+
+// CapabilitiesOf inspects p and returns the verbs it supports.
+// All providers can read (Capabilities.CanRead is always true).
+// Write verbs require implementing Writer AND Supports(verb) returning true.
+func CapabilitiesOf(p Provider) Capabilities {
+	c := Capabilities{CanRead: true}
+	w, ok := p.(Writer)
+	if !ok {
+		return c
+	}
+	c.CanPut = w.Supports("put")
+	c.CanPatch = w.Supports("patch")
+	c.CanDelete = w.Supports("delete")
+	return c
 }
