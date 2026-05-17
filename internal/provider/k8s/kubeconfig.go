@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -43,19 +44,39 @@ type kubeConfigContext struct {
 type kubeConfigUser struct {
 	Name string `yaml:"name"`
 	User struct {
-		Token                 string `yaml:"token"`
-		ClientCertificate     string `yaml:"client-certificate"`
-		ClientCertificateData string `yaml:"client-certificate-data"`
-		ClientKey             string `yaml:"client-key"`
-		ClientKeyData         string `yaml:"client-key-data"`
+		Token                 string          `yaml:"token"`
+		ClientCertificate     string          `yaml:"client-certificate"`
+		ClientCertificateData string          `yaml:"client-certificate-data"`
+		ClientKey             string          `yaml:"client-key"`
+		ClientKeyData         string          `yaml:"client-key-data"`
+		Exec                  *kubeConfigExec `yaml:"exec"`
 	} `yaml:"user"`
 }
 
+// kubeConfigExec maps the user.exec block used by credential plugins
+// (GKE's gke-gcloud-auth-plugin, AWS's aws-iam-authenticator, etc.).
+// Matches the kubectl ExecConfig type — only the fields we use.
+type kubeConfigExec struct {
+	APIVersion         string              `yaml:"apiVersion"`
+	Command            string              `yaml:"command"`
+	Args               []string            `yaml:"args"`
+	Env                []kubeConfigExecEnv `yaml:"env"`
+	ProvideClusterInfo bool                `yaml:"provideClusterInfo"`
+}
+
+type kubeConfigExecEnv struct {
+	Name  string `yaml:"name"`
+	Value string `yaml:"value"`
+}
+
 // resolvedKubeConfig holds the extracted values from a kubeconfig.
+// TokenFunc, when non-nil, takes precedence over Token: it returns a
+// freshly-minted bearer token from a credential plugin (e.g. GKE).
 type resolvedKubeConfig struct {
 	Server    string
 	Namespace string
 	Token     string
+	TokenFunc func(context.Context) (string, error)
 	TLSConfig *tls.Config
 }
 
@@ -185,12 +206,21 @@ func loadKubeConfig(kubeconfigPath, contextName string) (*resolvedKubeConfig, er
 		ns = "default"
 	}
 
-	return &resolvedKubeConfig{
+	resolved := &resolvedKubeConfig{
 		Server:    cluster.Cluster.Server,
 		Namespace: ns,
 		Token:     user.User.Token,
 		TLSConfig: tlsCfg,
-	}, nil
+	}
+
+	// Wire credential plugin (e.g. GKE's gke-gcloud-auth-plugin). The plugin
+	// is invoked lazily on each call to Token() with cache-until-expiry.
+	if user.User.Exec != nil && user.User.Exec.Command != "" {
+		src := newExecTokenSource(user.User.Exec, cluster.Cluster.Server, cluster.Cluster.CertificateAuthorityData)
+		resolved.TokenFunc = src.Token
+	}
+
+	return resolved, nil
 }
 
 // newClientFromKubeConfig creates an HTTP client from resolved kubeconfig.

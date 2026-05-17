@@ -17,6 +17,7 @@ import (
 type Provider struct {
 	apiServer string
 	token     string
+	tokenFunc func(context.Context) (string, error) // optional: credential-plugin token source (GKE etc.)
 	namespace string
 	client    *http.Client
 }
@@ -39,6 +40,7 @@ func NewFromKubeConfig(kubeconfigPath, contextName, namespaceOverride string) (*
 	return &Provider{
 		apiServer: strings.TrimRight(kc.Server, "/"),
 		token:     kc.Token,
+		tokenFunc: kc.TokenFunc,
 		namespace: ns,
 		client:    newClientFromKubeConfig(kc.TLSConfig),
 	}, nil
@@ -214,8 +216,12 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 	if err != nil {
 		return nil, 0, fmt.Errorf("creating request: %w", err)
 	}
-	if p.token != "" {
-		req.Header.Set("Authorization", "Bearer "+p.token)
+	bearer, err := p.bearerToken(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("k8s auth: %w", err)
+	}
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -232,6 +238,17 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 		return nil, resp.StatusCode, fmt.Errorf("reading response: %w", err)
 	}
 	return respBody, resp.StatusCode, nil
+}
+
+// bearerToken returns the token to send in the Authorization header.
+// Returns the empty string when no token is configured (e.g. mTLS-only auth).
+// When a credential plugin is configured, it takes precedence and may invoke
+// an external binary (cached until expiry — see execTokenSource).
+func (p *Provider) bearerToken(ctx context.Context) (string, error) {
+	if p.tokenFunc != nil {
+		return p.tokenFunc(ctx)
+	}
+	return p.token, nil
 }
 
 // wrapStatusErr converts a K8s HTTP status into a categorised error.
