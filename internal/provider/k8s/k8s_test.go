@@ -71,7 +71,7 @@ func fakeK8s(t *testing.T) *httptest.Server {
 		case "PATCH":
 			ct := r.Header.Get("Content-Type")
 			switch ct {
-			case "application/apply-patch+json":
+			case "application/apply-patch+yaml":
 				// SSA from Put — return the merged secret.
 				var body map[string]any
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {

@@ -24,10 +24,9 @@ The two are mutually exclusive.
 
 For new secret names, --provider and --path are required. Existing
 names inherit their binding from the local store.`,
-	Args:          cobra.ExactArgs(1),
-	RunE:          runPut,
-	SilenceErrors: true,
-	SilenceUsage:  true,
+	Args:         cobra.ExactArgs(1),
+	RunE:         runPut,
+	SilenceUsage: true,
 }
 
 var (
@@ -61,8 +60,7 @@ func runPut(cmd *cobra.Command, args []string) error {
 
 	bind, err := resolveWriter(ctx, name, putProvider, putPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "put %q: %v\n", name, err)
-		return err
+		return fmt.Errorf("put %q: %w", name, err)
 	}
 
 	req, err := buildPutRequest(bind.Path)

@@ -291,7 +291,11 @@ func (p *Provider) Put(ctx context.Context, req provider.PutRequest) (*provider.
 
 	url := fmt.Sprintf("%s/api/v1/namespaces/%s/secrets/%s?fieldManager=secretctl&force=true",
 		p.apiServer, ns, name)
-	respBody, status, err := p.doRequest(ctx, "PATCH", url, body, "application/apply-patch+json")
+	// Server-Side Apply: the universally supported content type is +yaml;
+	// the +json variant is only accepted on very recent versions. Our JSON
+	// body is valid YAML (JSON is a YAML subset), so this works without
+	// changing the marshaler.
+	respBody, status, err := p.doRequest(ctx, "PATCH", url, body, "application/apply-patch+yaml")
 	if err != nil {
 		return nil, fmt.Errorf("k8s put %q: %w", name, err)
 	}
