@@ -62,8 +62,8 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	}
 
 	hint := ""
-	if !deletePermanent && deleteVersion != "all" && isVersionedBackend(bind.Provider) {
-		hint = " (recoverable; see backend docs for undelete)"
+	if !deletePermanent && deleteVersion != "all" {
+		hint = softDeleteHint(bind.Provider)
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: deleted (version=%s, permanent=%v)%s\n",
 		name, deleteVersion, deletePermanent, hint)
@@ -85,13 +85,19 @@ func evictMirror(ctx context.Context, name string) error {
 	return err
 }
 
-// isVersionedBackend reports whether the provider implements soft delete
-// (Vault/GCP/AWS per spec §5). Phase 1 only ships Vault.
-func isVersionedBackend(name string) bool {
-	switch name {
-	case "vault", "gcp", "aws":
-		return true
+// softDeleteHint returns a per-backend hint suffix appended to the soft-delete
+// success line. Each backend has different undelete mechanics; surfacing the
+// right command saves the user a docs round-trip. Empty string for backends
+// where soft delete doesn't apply (K8s, GitHub, GitLab — all immediate).
+func softDeleteHint(providerName string) string {
+	switch providerName {
+	case "vault":
+		return " (recoverable: `vault kv undelete -mount=<mount> -versions=<N> <path>`)"
+	case "gcp":
+		return " (recoverable: `gcloud secrets versions enable <version> --secret=<name>`)"
+	case "aws":
+		return " (recoverable for 30 days: `aws secretsmanager restore-secret --secret-id <name>`)"
 	default:
-		return false
+		return ""
 	}
 }

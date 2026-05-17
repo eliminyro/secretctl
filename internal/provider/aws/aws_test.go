@@ -650,6 +650,3 @@ func TestAWSSupports(t *testing.T) {
 func TestAWSImplementsWriter(t *testing.T) {
 	var _ provider.Writer = (*Provider)(nil)
 }
-
-// guard against unused time import when test file shrinks
-var _ = time.Now

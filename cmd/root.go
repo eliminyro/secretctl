@@ -12,10 +12,15 @@ var (
 	debug   bool
 )
 
+// Version is injected at build time via -ldflags. Stays at "dev" for
+// local builds.
+var Version = "dev"
+
 var rootCmd = &cobra.Command{
-	Use:   "secretctl",
-	Short: "Secret lifecycle management",
-	Long:  "Unified secret rotation, encrypted storage, cross-client sync, and runtime injection.",
+	Use:     "secretctl",
+	Short:   "Secret lifecycle management",
+	Long:    "Unified secret rotation, encrypted storage, cross-client sync, and runtime injection.",
+	Version: Version,
 }
 
 func Execute() error {
@@ -40,6 +45,6 @@ var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print version",
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("secretctl v0.1.0-dev")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "secretctl", Version)
 	},
 }
