@@ -9,6 +9,7 @@ import (
 	"github.com/eliminyro/secretctl/internal/cache"
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
+	"github.com/eliminyro/secretctl/internal/provider/aws"
 	"github.com/eliminyro/secretctl/internal/provider/gcp"
 	"github.com/eliminyro/secretctl/internal/provider/github"
 	"github.com/eliminyro/secretctl/internal/provider/k8s"
@@ -119,6 +120,34 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 			return nil, fmt.Errorf("github: owner not configured")
 		}
 		return github.New(token, owner), nil
+
+	case "aws":
+		region := ref.Config["region"]
+		if region == "" {
+			region = os.Getenv("AWS_REGION")
+		}
+		if region == "" {
+			region = os.Getenv("AWS_DEFAULT_REGION")
+		}
+		if region == "" {
+			return nil, fmt.Errorf("aws: region not configured (set in config, AWS_REGION, or AWS_DEFAULT_REGION)")
+		}
+		accessKeyID := ref.Config["access_key_id"]
+		if accessKeyID == "" {
+			accessKeyID = os.Getenv("AWS_ACCESS_KEY_ID")
+		}
+		secretAccessKey := ref.Config["secret_access_key"]
+		if secretAccessKey == "" {
+			secretAccessKey = os.Getenv("AWS_SECRET_ACCESS_KEY")
+		}
+		if accessKeyID == "" || secretAccessKey == "" {
+			return nil, fmt.Errorf("aws: credentials not configured (set in config or AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY)")
+		}
+		// Optional baseURL for localstack / custom endpoints.
+		if baseURL := ref.Config["endpoint"]; baseURL != "" {
+			return aws.NewWithBaseURL(region, accessKeyID, secretAccessKey, baseURL), nil
+		}
+		return aws.New(region, accessKeyID, secretAccessKey), nil
 
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", ref.Type)
