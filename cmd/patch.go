@@ -19,10 +19,9 @@ If a key appears both as a positional update and in --remove, --remove
 wins. A positional "key=" (empty rhs) sets the value to the empty string.
 
 The name must already be registered (use 'put' to create a new secret).`,
-	Args:          cobra.MinimumNArgs(1),
-	RunE:          runPatch,
-	SilenceErrors: true,
-	SilenceUsage:  true,
+	Args:         cobra.MinimumNArgs(1),
+	RunE:         runPatch,
+	SilenceUsage: true,
 }
 
 var (
@@ -45,8 +44,7 @@ func runPatch(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 	bind, err := resolveWriter(ctx, name, "", "")
 	if err != nil {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "patch %q: %v\n", name, err)
-		return err
+		return fmt.Errorf("patch %q: %w", name, err)
 	}
 
 	updates, err := buildPatchUpdates(pairs, patchRemove)

@@ -20,10 +20,9 @@ an irrecoverable delete.
 
 Use --version to target a specific version (default: latest). Pass
 --version all to wipe the entire secret resource.`,
-	Args:          cobra.ExactArgs(1),
-	RunE:          runDelete,
-	SilenceErrors: true,
-	SilenceUsage:  true,
+	Args:         cobra.ExactArgs(1),
+	RunE:         runDelete,
+	SilenceUsage: true,
 }
 
 var (
@@ -43,8 +42,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 
 	bind, err := resolveWriter(ctx, name, "", "")
 	if err != nil {
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "delete %q: %v\n", name, err)
-		return err
+		return fmt.Errorf("delete %q: %w", name, err)
 	}
 
 	req := provider.DeleteRequest{
