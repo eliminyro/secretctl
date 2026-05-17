@@ -98,7 +98,9 @@ steps:
       - 'which kubectl || (curl -sLo /usr/local/bin/kubectl https://dl.k8s.io/release/v1.31.5/bin/linux/amd64/kubectl && chmod +x /usr/local/bin/kubectl)'
       - 'for i in $(seq 1 60); do kubectl get nodes 2>/dev/null && break; sleep 2; done; kubectl get nodes -v=6 || { echo "k3s api never became ready (timed out after 120s)"; exit 1; }'
       - go install .
-      - export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestK8sWriteRoundtrip
+      - export PATH=/go/bin:$PATH
+      - 'echo "=== secretctl standalone diag ===" && mkdir -p /tmp/diag-home/.config/secretctl && printf "providers:\n  - name: k8s\n    type: k8s\n    config:\n      kubeconfig: /tmp/kubeconfig\n      namespace: default\n" > /tmp/diag-home/.config/secretctl/config.yaml && HOME=/tmp/diag-home /go/bin/secretctl --debug put diag --provider k8s --path diag-secret --field a=b 2>&1; echo "secretctl exit $?"'
+      - go test -v ./test/e2e/... -run TestK8sWriteRoundtrip
     depends_on: []
 
   - name: gh-smoke
