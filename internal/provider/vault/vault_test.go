@@ -644,12 +644,9 @@ func TestPut_InvalidPath(t *testing.T) {
 }
 
 func TestPatch_SetsAndRemoves(t *testing.T) {
-	srv := fakeVault(t)
-	defer srv.Close()
-
-	// Capture the request body for assertion.
+	// Capture the request body for assertion. Use a dedicated httptest
+	// server rather than fakeVault so this test owns the route handler.
 	var captured map[string]any
-	// Override the handler post-hoc by routing to a custom mux on a NEW server.
 	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/ansible/data/writable" {
 			http.NotFound(w, r)
@@ -693,7 +690,6 @@ func TestPatch_SetsAndRemoves(t *testing.T) {
 	if v, present := data["remove_me"]; !present || v != nil {
 		t.Fatalf("remove_me should be present with nil value, got present=%v v=%v", present, v)
 	}
-	_ = srv
 }
 
 func TestPatch_HappyPathVersion(t *testing.T) {
@@ -769,10 +765,7 @@ func TestDelete_LatestSoft_EmptyVersionAlias(t *testing.T) {
 }
 
 func TestDelete_SpecificSoft(t *testing.T) {
-	srv := fakeVault(t)
-	defer srv.Close()
-
-	// Capture the body to check versions
+	// Dedicated httptest server so we can capture the request body.
 	var captured map[string]any
 	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/ansible/delete/writable" || r.Method != "POST" {
@@ -795,7 +788,6 @@ func TestDelete_SpecificSoft(t *testing.T) {
 	if len(versions) != 1 || versions[0].(float64) != 3 {
 		t.Fatalf("captured versions = %v want [3]", versions)
 	}
-	_ = srv
 }
 
 func TestDelete_VersionAll(t *testing.T) {
@@ -827,10 +819,8 @@ func TestDelete_PermanentSpecific(t *testing.T) {
 
 func TestDelete_PermanentLatestResolves(t *testing.T) {
 	// "latest" + Permanent → read metadata for current_version, then destroy.
-	srv := fakeVault(t)
-	defer srv.Close()
-
-	// fakeVault returns current_version=7 for /v1/ansible/metadata/writable
+	// Dedicated server inlined here so the metadata GET + destroy POST are
+	// observable from one handler.
 	var destroyedVersions []any
 	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -860,7 +850,6 @@ func TestDelete_PermanentLatestResolves(t *testing.T) {
 	if len(destroyedVersions) != 1 || destroyedVersions[0].(float64) != 7 {
 		t.Fatalf("destroyed versions = %v want [7]", destroyedVersions)
 	}
-	_ = srv
 }
 
 func TestDelete_AuthFailure(t *testing.T) {
