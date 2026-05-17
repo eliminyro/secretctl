@@ -2,7 +2,9 @@ package github
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -69,6 +71,54 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 	// Nonexistent repo secret
 	mux.HandleFunc("/repos/myorg/myrepo/actions/secrets/MISSING", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+	})
+
+	// Public-key endpoint — required by Put.
+	mux.HandleFunc("/repos/myorg/myrepo/actions/secrets/public-key", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		// 32-byte zero key for deterministic tests — we only check the request
+		// shape, not the cryptographic outcome.
+		zeroKey := make([]byte, 32)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"key_id": "test-key-id-1",
+			"key":    base64.StdEncoding.EncodeToString(zeroKey),
+		})
+	})
+
+	// PUT actions/secrets/{name} — store the encrypted value.
+	mux.HandleFunc("/repos/myorg/myrepo/actions/secrets/NEW_SECRET", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.Method {
+		case "PUT":
+			var body struct {
+				EncryptedValue string `json:"encrypted_value"`
+				KeyID          string `json:"key_id"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			if body.EncryptedValue == "" || body.KeyID == "" {
+				http.Error(w, "missing fields", http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+		case "DELETE":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	// Forbidden endpoints — for auth-failure tests.
+	mux.HandleFunc("/repos/myorg/myrepo/actions/secrets/FORBIDDEN", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "permission denied", http.StatusForbidden)
 	})
 
 	return httptest.NewServer(mux)
@@ -332,4 +382,132 @@ func (t *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	parsed, _ := http.NewRequest("GET", t.base, nil)
 	req.URL.Host = parsed.URL.Host
 	return http.DefaultTransport.RoundTrip(req)
+}
+
+func TestPut_HappyPath(t *testing.T) {
+	srv := fakeGitHub(t)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "test-token", "myorg")
+	sec, err := p.Put(context.Background(), provider.PutRequest{
+		Path:  "myrepo/NEW_SECRET",
+		Value: []byte("hunter2"),
+	})
+	if err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if sec == nil || sec.Name != "myrepo/NEW_SECRET" {
+		t.Fatalf("Put result = %+v, want Name=myrepo/NEW_SECRET", sec)
+	}
+}
+
+func TestPut_RejectsPayload(t *testing.T) {
+	srv := fakeGitHub(t)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "test-token", "myorg")
+	_, err := p.Put(context.Background(), provider.PutRequest{
+		Path:    "myrepo/NEW_SECRET",
+		Payload: map[string]string{"k": "v"},
+	})
+	if err == nil {
+		t.Fatal("expected error when Payload is set for GitHub (opaque-only)")
+	}
+}
+
+func TestPut_RequiresValue(t *testing.T) {
+	srv := fakeGitHub(t)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "test-token", "myorg")
+	_, err := p.Put(context.Background(), provider.PutRequest{Path: "myrepo/NEW_SECRET"})
+	if err == nil {
+		t.Fatal("expected error when Value is empty")
+	}
+}
+
+func TestPut_AuthFailure(t *testing.T) {
+	srv := fakeGitHub(t)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "test-token", "myorg")
+	_, err := p.Put(context.Background(), provider.PutRequest{
+		Path:  "myrepo/FORBIDDEN",
+		Value: []byte("v"),
+	})
+	if err == nil || !errors.Is(err, provider.ErrAuth) {
+		t.Fatalf("expected ErrAuth, got %v", err)
+	}
+}
+
+func TestPut_InvalidPath(t *testing.T) {
+	p := New("test-token", "myorg")
+	_, err := p.Put(context.Background(), provider.PutRequest{
+		Path:  "no-slash",
+		Value: []byte("v"),
+	})
+	if err == nil {
+		t.Fatal("expected parse error for path without /")
+	}
+}
+
+func TestDelete_HappyPath(t *testing.T) {
+	srv := fakeGitHub(t)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "test-token", "myorg")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path: "myrepo/NEW_SECRET",
+	}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+}
+
+func TestDelete_AuthFailure(t *testing.T) {
+	srv := fakeGitHub(t)
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "test-token", "myorg")
+	err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path: "myrepo/FORBIDDEN",
+	})
+	if err == nil || !errors.Is(err, provider.ErrAuth) {
+		t.Fatalf("expected ErrAuth, got %v", err)
+	}
+}
+
+func TestPatch_ReturnsErrNotSupported(t *testing.T) {
+	p := New("test-token", "myorg")
+	val := "v"
+	_, err := p.Patch(context.Background(), provider.PatchRequest{
+		Path:    "myrepo/n",
+		Updates: map[string]*string{"k": &val},
+	})
+	if err == nil || !errors.Is(err, provider.ErrNotSupported) {
+		t.Fatalf("expected ErrNotSupported, got %v", err)
+	}
+}
+
+func TestSupports(t *testing.T) {
+	p := New("test-token", "myorg")
+	tests := []struct {
+		verb string
+		want bool
+	}{
+		{"put", true},
+		{"patch", false},
+		{"delete", true},
+		{"rotate", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		got := p.Supports(tc.verb)
+		if got != tc.want {
+			t.Errorf("Supports(%q) = %v, want %v", tc.verb, got, tc.want)
+		}
+	}
+}
+
+func TestGitHubImplementsWriter(t *testing.T) {
+	var _ provider.Writer = (*Provider)(nil) // compile-time check
 }
