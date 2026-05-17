@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,6 +22,108 @@ func fakeVault(t *testing.T) *httptest.Server {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"initialized": true, "sealed": false, "standby": false,
 		})
+	})
+
+	// KV v2 read + write: /v1/{mount}/data/{path}
+	mux.HandleFunc("/v1/ansible/data/writable", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Vault-Token") == "" {
+			http.Error(w, "missing token", http.StatusForbidden)
+			return
+		}
+		switch r.Method {
+		case "POST":
+			var req struct {
+				Data map[string]any `json:"data"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{"version": 4, "created_time": "2026-05-17T12:00:00Z"},
+			})
+		case "GET":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"data":     map[string]any{"key": "value"},
+					"metadata": map[string]any{"version": 4},
+				},
+			})
+		case "PATCH":
+			if ct := r.Header.Get("Content-Type"); ct != "application/merge-patch+json" {
+				http.Error(w, "wrong content type: "+ct, http.StatusUnsupportedMediaType)
+				return
+			}
+			var req struct {
+				Data map[string]any `json:"data"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{"version": 5, "created_time": "2026-05-17T12:01:00Z"},
+			})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	// Write that always 403s — for auth-failure test.
+	mux.HandleFunc("/v1/ansible/data/forbidden", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "permission denied", http.StatusForbidden)
+	})
+
+	// KV v2 metadata read (for resolving "latest" → version N for permanent delete)
+	mux.HandleFunc("/v1/ansible/metadata/writable", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"current_version": 7,
+				},
+			})
+		case "DELETE":
+			// --version all → wipe metadata
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	// Soft delete latest version
+	mux.HandleFunc("/v1/ansible/data/deletable", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
+	// Soft delete specific version
+	mux.HandleFunc("/v1/ansible/delete/writable", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Versions []int `json:"versions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if len(req.Versions) == 0 {
+			http.Error(w, "missing versions", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	// Permanent destroy
+	mux.HandleFunc("/v1/ansible/destroy/writable", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	// KV v2 read: GET /v1/{mount}/data/{path}
@@ -436,6 +539,367 @@ func TestVaultCacheKey(t *testing.T) {
 			t.Errorf("CacheKey(%+v) = %q, want %q", tc.req, got, tc.want)
 		}
 	}
+}
+
+func TestWrapStatusErr(t *testing.T) {
+	tests := []struct {
+		status   int
+		body     string
+		wantAuth bool
+		wantNil  bool
+	}{
+		{http.StatusOK, "", false, true},
+		{http.StatusNoContent, "", false, true},
+		{http.StatusUnauthorized, "missing token", true, false},
+		{http.StatusForbidden, "permission denied", true, false},
+		{http.StatusNotFound, "no such secret", false, false},
+		{http.StatusInternalServerError, "vault broke", false, false},
+	}
+	for _, tc := range tests {
+		err := wrapStatusErr(tc.status, []byte(tc.body), "test op")
+		if tc.wantNil {
+			if err != nil {
+				t.Errorf("status %d: got err %v, want nil", tc.status, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("status %d: got nil, want error", tc.status)
+			continue
+		}
+		if tc.wantAuth && !errors.Is(err, provider.ErrAuth) {
+			t.Errorf("status %d: error %v does not wrap ErrAuth", tc.status, err)
+		}
+		if !tc.wantAuth && errors.Is(err, provider.ErrAuth) {
+			t.Errorf("status %d: error %v wraps ErrAuth unexpectedly", tc.status, err)
+		}
+	}
+}
+
+func TestPut_KV(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	sec, err := p.Put(context.Background(), provider.PutRequest{
+		Path:    "ansible@writable",
+		Payload: map[string]string{"k": "v"},
+	})
+	if err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if sec == nil || sec.Version != "4" {
+		t.Fatalf("Put result = %+v, want Version=4", sec)
+	}
+}
+
+func TestPut_RejectsValue(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	_, err := p.Put(context.Background(), provider.PutRequest{
+		Path:  "ansible@writable",
+		Value: []byte("opaque-blob"),
+	})
+	if err == nil {
+		t.Fatal("expected error when Value is set for Vault Put (KV-only)")
+	}
+}
+
+func TestPut_RequiresPayload(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	_, err := p.Put(context.Background(), provider.PutRequest{Path: "ansible@writable"})
+	if err == nil {
+		t.Fatal("expected error when Payload is empty")
+	}
+}
+
+func TestPut_AuthFailure(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	_, err := p.Put(context.Background(), provider.PutRequest{
+		Path:    "ansible@forbidden",
+		Payload: map[string]string{"k": "v"},
+	})
+	if err == nil || !errors.Is(err, provider.ErrAuth) {
+		t.Fatalf("expected ErrAuth, got %v", err)
+	}
+}
+
+func TestPut_InvalidPath(t *testing.T) {
+	p := New("http://127.0.0.1:1", "root")
+	_, err := p.Put(context.Background(), provider.PutRequest{
+		Path:    "no-at-sign",
+		Payload: map[string]string{"k": "v"},
+	})
+	if err == nil {
+		t.Fatal("expected parse error for path without @")
+	}
+}
+
+func TestPatch_SetsAndRemoves(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	// Capture the request body for assertion.
+	var captured map[string]any
+	// Override the handler post-hoc by routing to a custom mux on a NEW server.
+	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/ansible/data/writable" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != "PATCH" {
+			http.Error(w, "want PATCH", http.StatusMethodNotAllowed)
+			return
+		}
+		if ct := r.Header.Get("Content-Type"); ct != "application/merge-patch+json" {
+			http.Error(w, "wrong CT: "+ct, http.StatusUnsupportedMediaType)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]any{"version": 5},
+		})
+	}))
+	defer custom.Close()
+
+	p := New(custom.URL, "root")
+	keep := "newval"
+	_, err := p.Patch(context.Background(), provider.PatchRequest{
+		Path: "ansible@writable",
+		Updates: map[string]*string{
+			"set_me":    &keep,
+			"remove_me": nil,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	data, ok := captured["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("captured body missing data: %+v", captured)
+	}
+	if data["set_me"] != "newval" {
+		t.Fatalf("set_me = %v, want newval", data["set_me"])
+	}
+	if v, present := data["remove_me"]; !present || v != nil {
+		t.Fatalf("remove_me should be present with nil value, got present=%v v=%v", present, v)
+	}
+	_ = srv
+}
+
+func TestPatch_HappyPathVersion(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	val := "v"
+	sec, err := p.Patch(context.Background(), provider.PatchRequest{
+		Path:    "ansible@writable",
+		Updates: map[string]*string{"k": &val},
+	})
+	if err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+	if sec.Version != "5" {
+		t.Fatalf("Version = %q want 5", sec.Version)
+	}
+}
+
+func TestPatch_AuthFailure(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	val := "v"
+	_, err := p.Patch(context.Background(), provider.PatchRequest{
+		Path:    "ansible@forbidden",
+		Updates: map[string]*string{"k": &val},
+	})
+	if err == nil || !errors.Is(err, provider.ErrAuth) {
+		t.Fatalf("expected ErrAuth, got %v", err)
+	}
+}
+
+func TestPatch_EmptyUpdates(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	_, err := p.Patch(context.Background(), provider.PatchRequest{
+		Path:    "ansible@writable",
+		Updates: map[string]*string{},
+	})
+	if err == nil {
+		t.Fatal("expected error for empty Updates")
+	}
+}
+
+func TestDelete_LatestSoft(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path:    "ansible@deletable",
+		Version: "latest",
+	}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+}
+
+func TestDelete_LatestSoft_EmptyVersionAlias(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path: "ansible@deletable", // Version == "" == "latest"
+	}); err != nil {
+		t.Fatalf("Delete (empty version): %v", err)
+	}
+}
+
+func TestDelete_SpecificSoft(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	// Capture the body to check versions
+	var captured map[string]any
+	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/ansible/delete/writable" || r.Method != "POST" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer custom.Close()
+
+	p := New(custom.URL, "root")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path:    "ansible@writable",
+		Version: "3",
+	}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	versions, _ := captured["versions"].([]any)
+	if len(versions) != 1 || versions[0].(float64) != 3 {
+		t.Fatalf("captured versions = %v want [3]", versions)
+	}
+	_ = srv
+}
+
+func TestDelete_VersionAll(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path:    "ansible@writable",
+		Version: "all",
+	}); err != nil {
+		t.Fatalf("Delete --version all: %v", err)
+	}
+}
+
+func TestDelete_PermanentSpecific(t *testing.T) {
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	p := New(srv.URL, "root")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path:      "ansible@writable",
+		Version:   "5",
+		Permanent: true,
+	}); err != nil {
+		t.Fatalf("Delete permanent: %v", err)
+	}
+}
+
+func TestDelete_PermanentLatestResolves(t *testing.T) {
+	// "latest" + Permanent → read metadata for current_version, then destroy.
+	srv := fakeVault(t)
+	defer srv.Close()
+
+	// fakeVault returns current_version=7 for /v1/ansible/metadata/writable
+	var destroyedVersions []any
+	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/ansible/metadata/writable" && r.Method == "GET":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{"current_version": 7},
+			})
+		case r.URL.Path == "/v1/ansible/destroy/writable" && r.Method == "POST":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			destroyedVersions, _ = body["versions"].([]any)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer custom.Close()
+
+	p := New(custom.URL, "root")
+	if err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path:      "ansible@writable",
+		Version:   "latest",
+		Permanent: true,
+	}); err != nil {
+		t.Fatalf("Delete permanent latest: %v", err)
+	}
+	if len(destroyedVersions) != 1 || destroyedVersions[0].(float64) != 7 {
+		t.Fatalf("destroyed versions = %v want [7]", destroyedVersions)
+	}
+	_ = srv
+}
+
+func TestDelete_AuthFailure(t *testing.T) {
+	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer custom.Close()
+
+	p := New(custom.URL, "root")
+	err := p.Delete(context.Background(), provider.DeleteRequest{
+		Path: "ansible@x", Version: "latest",
+	})
+	if err == nil || !errors.Is(err, provider.ErrAuth) {
+		t.Fatalf("expected ErrAuth, got %v", err)
+	}
+}
+
+func TestSupports(t *testing.T) {
+	p := New("http://example", "tok")
+	tests := []struct {
+		verb string
+		want bool
+	}{
+		{"put", true},
+		{"patch", true},
+		{"delete", true},
+		{"rotate", false},
+		{"", false},
+	}
+	for _, tc := range tests {
+		got := p.Supports(tc.verb)
+		if got != tc.want {
+			t.Errorf("Supports(%q) = %v, want %v", tc.verb, got, tc.want)
+		}
+	}
+}
+
+func TestVaultImplementsWriter(t *testing.T) {
+	var _ provider.Writer = (*Provider)(nil) // compile-time check
 }
 
 func TestParsePath(t *testing.T) {

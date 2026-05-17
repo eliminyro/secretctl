@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -216,6 +217,63 @@ func TestPutCmd_ValueAndFromFileAreMutex(t *testing.T) {
 	if err := rootCmd.Execute(); err == nil {
 		t.Fatal("expected error when both --value and --from-file provided")
 	}
+}
+
+func TestPutCmd_MirrorsToStore_Success(t *testing.T) {
+	resetPutFlags(t)
+	dir := setupTestConfig(t)
+	w := newStubWriter(t, "stub")
+	// stubWriter.Put returns &Secret{Version:"1"} by default.
+	w.putReturnsValue = []byte(`{"k":"v"}`)
+
+	rootCmd.SetArgs([]string{"put", "newname", "--provider", "stub", "--path", "kv/p", "--field", "k=v"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("put failed: %v\noutput: %s", err, buf.String())
+	}
+
+	st := openTestStore(t, dir)
+	defer func() { _ = st.Close() }()
+	rec, err := st.Get(context.Background(), "newname")
+	if err != nil {
+		t.Fatalf("local store Get: %v", err)
+	}
+	if rec.Provider != "stub" || rec.Path != "kv/p" {
+		t.Fatalf("mirror binding wrong: %+v", rec)
+	}
+	if string(rec.Value) != `{"k":"v"}` {
+		t.Fatalf("mirror value = %q, want JSON KV", string(rec.Value))
+	}
+	if rec.Version != 1 {
+		t.Fatalf("mirror version = %d, want 1", rec.Version)
+	}
+}
+
+func TestPutCmd_MirrorFailure_WarnsExitsZero(t *testing.T) {
+	resetPutFlags(t)
+	dir := setupTestConfig(t)
+	w := newStubWriter(t, "stub")
+	w.putReturnsValue = []byte(`{"k":"v"}`)
+
+	// Inject a sabotaged store that fails on Put.
+	old := testStoreOverride
+	testStoreOverride = &failingStore{wrapped: nil, failOnPut: true}
+	t.Cleanup(func() { testStoreOverride = old })
+
+	rootCmd.SetArgs([]string{"put", "n", "--provider", "stub", "--path", "p", "--field", "k=v"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("put should exit 0 on mirror failure, got: %v", err)
+	}
+	if !strings.Contains(buf.String(), "local mirror failed") {
+		t.Fatalf("expected mirror-failure warning, got: %s", buf.String())
+	}
+	_ = dir
+	_ = w
 }
 
 func TestBuildPutRequest(t *testing.T) {

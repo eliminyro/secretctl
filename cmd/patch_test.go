@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -251,4 +252,60 @@ func TestPatchCmd_ProviderNotWritable(t *testing.T) {
 	if err == nil || !errors.Is(err, provider.ErrNotSupported) {
 		t.Fatalf("expected ErrNotSupported, got %v", err)
 	}
+}
+
+func TestPatchCmd_MirrorsAfterPatch(t *testing.T) {
+	resetPatchFlags(t)
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name: "known", Provider: "stub", Path: "kv/p",
+		Value: []byte(`{"old":"x"}`), Version: 1,
+	})
+	w := newStubWriter(t, "stub")
+	w.patchReturnsValue = []byte(`{"old":"x","new":"y"}`)
+
+	rootCmd.SetArgs([]string{"patch", "known", "new=y"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("patch failed: %v", err)
+	}
+
+	st := openTestStore(t, dir)
+	defer func() { _ = st.Close() }()
+	rec, err := st.Get(context.Background(), "known")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if string(rec.Value) != `{"old":"x","new":"y"}` {
+		t.Fatalf("mirror value = %q, want merged JSON", string(rec.Value))
+	}
+}
+
+func TestPatchCmd_MirrorFailure_WarnsExitsZero(t *testing.T) {
+	resetPatchFlags(t)
+	setupTestConfig(t)
+	w := newStubWriter(t, "stub")
+	w.patchReturnsValue = []byte(`{"k":"v"}`)
+
+	// Install a binding via boundFakeStore + sabotage via failingStore wrapper.
+	old := testStoreOverride
+	testStoreOverride = &failingStore{
+		wrapped:   &boundFakeStore{name: "known", provider: "stub", path: "kv/p"},
+		failOnPut: true,
+	}
+	t.Cleanup(func() { testStoreOverride = old })
+
+	rootCmd.SetArgs([]string{"patch", "known", "k=v"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("patch should exit 0 on mirror failure, got: %v", err)
+	}
+	if !strings.Contains(buf.String(), "local mirror failed") {
+		t.Fatalf("expected mirror-failure warning, got: %s", buf.String())
+	}
+	_ = w
 }

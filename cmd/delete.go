@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/eliminyro/secretctl/internal/provider"
+	"github.com/eliminyro/secretctl/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -55,10 +57,43 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("delete %q: %w", name, err)
 	}
 
-	// TODO(phase1): per spec §6, append "(recoverable; see backend docs for undelete)"
-	// when this was a soft delete against a versioned backend (Vault/GCP/AWS).
-	// Deferred until a real Writer-implementing provider lands.
-	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: deleted (version=%s, permanent=%v)\n",
-		name, deleteVersion, deletePermanent)
+	if mirrorErr := evictMirror(ctx, name); mirrorErr != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+			"warning: %s: local eviction failed; next read may return stale value (%v)\n",
+			name, mirrorErr)
+	}
+
+	hint := ""
+	if !deletePermanent && deleteVersion != "all" && isVersionedBackend(bind.Provider) {
+		hint = " (recoverable; see backend docs for undelete)"
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: deleted (version=%s, permanent=%v)%s\n",
+		name, deleteVersion, deletePermanent, hint)
 	return nil
+}
+
+// evictMirror removes the local row for name. Returns ErrNotFound as nil
+// (already gone is fine).
+func evictMirror(ctx context.Context, name string) error {
+	st, err := loadStoreForCmd()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	err = st.Delete(ctx, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// isVersionedBackend reports whether the provider implements soft delete
+// (Vault/GCP/AWS per spec §5). Phase 1 only ships Vault.
+func isVersionedBackend(name string) bool {
+	switch name {
+	case "vault", "gcp", "aws":
+		return true
+	default:
+		return false
+	}
 }
