@@ -27,6 +27,7 @@ services:
       - /tmp/secretctl-ci/k3s:/kube
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
     commands:
+      - 'rm -f /kube/kubeconfig'
       - 'k3s server --disable=traefik,metrics-server --tls-san=k3s --snapshotter=native'
 
 steps:
