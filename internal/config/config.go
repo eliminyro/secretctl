@@ -24,6 +24,7 @@ type Config struct {
 	Notify    NotifyConfig  `yaml:"notify"`
 	Remote    RemoteConfig  `yaml:"remote"`
 	Cache     CacheConfig   `yaml:"cache"`
+	Offline   bool          `yaml:"offline"`
 }
 
 type RemoteConfig struct {

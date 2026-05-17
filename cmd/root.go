@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	cfgFile string
-	debug   bool
+	cfgFile     string
+	debug       bool
+	offlineFlag bool
 )
 
 // Version is injected at build time via -ldflags. Stays at "dev" for
@@ -37,6 +38,7 @@ func debugf(format string, a ...any) {
 func init() {
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default ~/.config/secretctl/config.yaml)")
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "enable debug output on stderr")
+	rootCmd.PersistentFlags().BoolVar(&offlineFlag, "offline", false, "disable server features: no remote sync, no serve (also via SECRETCTL_OFFLINE=1)")
 
 	rootCmd.AddCommand(versionCmd)
 }

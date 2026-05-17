@@ -57,6 +57,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	if effectiveOffline(cfg) {
+		return fmt.Errorf("serve is disabled in offline mode (unset --offline, SECRETCTL_OFFLINE, or offline: in config)")
+	}
+
 	logger := server.NewLogger(cfg.Server.LogLevel, cfg.Server.LogFormat)
 
 	st, err := openStore(cmd.Context(), cfg)

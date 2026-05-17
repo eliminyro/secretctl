@@ -34,18 +34,35 @@ func loadConfig() (config.Config, error) {
 	return config.Load(cfgFile)
 }
 
+// effectiveOffline reports whether offline mode is active. Order of precedence:
+// --offline flag, SECRETCTL_OFFLINE env, then config.offline.
+func effectiveOffline(cfg config.Config) bool {
+	if offlineFlag {
+		return true
+	}
+	if v := os.Getenv("SECRETCTL_OFFLINE"); v == "1" || strings.EqualFold(v, "true") {
+		return true
+	}
+	return cfg.Offline
+}
+
 // loadStoreFromConfig returns a Store from an already-loaded config,
 // optionally wrapped with push-on-write sync if a remote URL is configured.
+// In offline mode the remote wrap is skipped even when Remote.URL is set.
 func loadStoreFromConfig(cfg config.Config) (store.Store, error) {
 	local, err := loadLocalStoreFromConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	if cfg.Remote.URL != "" {
+	if cfg.Remote.URL != "" && !effectiveOffline(cfg) {
 		remote := httpstore.New(cfg.Remote.URL, cfg.Remote.Token)
 		logger := slog.Default()
 		return syncstore.New(local, remote, logger), nil
+	}
+
+	if cfg.Remote.URL != "" && effectiveOffline(cfg) {
+		debugf("offline mode: ignoring remote.url=%s", cfg.Remote.URL)
 	}
 
 	return local, nil
