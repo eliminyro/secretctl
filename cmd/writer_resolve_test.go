@@ -29,16 +29,26 @@ type stubWriter struct {
 	lastPatch  *provider.PatchRequest
 	lastDelete *provider.DeleteRequest
 	// supports: nil means all verbs supported; otherwise only verbs whose value is true.
-	supports map[string]bool
+	supports          map[string]bool
+	putReturnsValue   []byte // optional: if set, returned in Put Secret.Value
+	patchReturnsValue []byte // optional: if set, returned in Patch Secret.Value
 }
 
 func (s *stubWriter) Put(_ context.Context, req provider.PutRequest) (*provider.Secret, error) {
 	s.lastPut = &req
-	return &provider.Secret{Version: "1"}, nil
+	sec := &provider.Secret{Version: "1"}
+	if s.putReturnsValue != nil {
+		sec.Value = string(s.putReturnsValue)
+	}
+	return sec, nil
 }
 func (s *stubWriter) Patch(_ context.Context, req provider.PatchRequest) (*provider.Secret, error) {
 	s.lastPatch = &req
-	return &provider.Secret{Version: "2"}, nil
+	sec := &provider.Secret{Version: "2"}
+	if s.patchReturnsValue != nil {
+		sec.Value = string(s.patchReturnsValue)
+	}
+	return sec, nil
 }
 func (s *stubWriter) Delete(_ context.Context, req provider.DeleteRequest) error {
 	s.lastDelete = &req

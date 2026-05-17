@@ -57,6 +57,15 @@ func (m *memCache) Delete(_ context.Context, p, k string) error {
 	delete(m.data, m.key(p, k))
 	return nil
 }
+func (m *memCache) DeletePrefix(_ context.Context, p, kp string) error {
+	prefix := m.key(p, kp)
+	for k := range m.data {
+		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
+			delete(m.data, k)
+		}
+	}
+	return nil
+}
 func (m *memCache) Close() error { return nil }
 
 func TestCachedFreshHitSkipsRealFetch(t *testing.T) {
@@ -172,5 +181,95 @@ func TestCachedPassthroughMethods(t *testing.T) {
 	}
 	if got := cp.CacheKey(FetchRequest{Path: "x", Field: "f"}); got != "x:f" {
 		t.Fatalf("CacheKey passthrough: got %q, want x:f", got)
+	}
+}
+
+// writableMock embeds mockProvider and adds Writer methods.
+type writableMock struct {
+	*mockProvider
+	putCalls    int
+	patchCalls  int
+	deleteCalls int
+}
+
+func (w *writableMock) Put(context.Context, PutRequest) (*Secret, error) {
+	w.putCalls++
+	return &Secret{Version: "1"}, nil
+}
+func (w *writableMock) Patch(context.Context, PatchRequest) (*Secret, error) {
+	w.patchCalls++
+	return &Secret{Version: "2"}, nil
+}
+func (w *writableMock) Delete(context.Context, DeleteRequest) error {
+	w.deleteCalls++
+	return nil
+}
+func (w *writableMock) Supports(verb string) bool {
+	switch verb {
+	case "put", "patch", "delete":
+		return true
+	default:
+		return false
+	}
+}
+
+func TestCachedForwardsWriterToInner(t *testing.T) {
+	w := &writableMock{mockProvider: &mockProvider{name: "vault"}}
+	mc := newMemCache()
+	// Seed two cached entries that should be wiped after a write.
+	_ = mc.Put(context.Background(), "vault", "p:k1", "v1", time.Minute)
+	_ = mc.Put(context.Background(), "vault", "p:k2", "v2", time.Minute)
+
+	cp := WrapWithCache(w, mc, time.Minute, nil)
+	writer, ok := cp.(Writer)
+	if !ok {
+		t.Fatal("cachedProvider does not implement Writer")
+	}
+
+	if _, err := writer.Put(context.Background(), PutRequest{Path: "p", Payload: map[string]string{"k": "v"}}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if w.putCalls != 1 {
+		t.Fatalf("inner Put called %d times, want 1", w.putCalls)
+	}
+	if e, _ := mc.Get(context.Background(), "vault", "p:k1"); e != nil {
+		t.Fatal("cache entry p:k1 should be invalidated after Put")
+	}
+	if e, _ := mc.Get(context.Background(), "vault", "p:k2"); e != nil {
+		t.Fatal("cache entry p:k2 should be invalidated after Put")
+	}
+
+	if !writer.Supports("put") || !writer.Supports("patch") || !writer.Supports("delete") {
+		t.Fatal("Supports passthrough failed for put/patch/delete")
+	}
+	if writer.Supports("rotate") {
+		t.Fatal("Supports should return false for rotate")
+	}
+}
+
+func TestCachedReturnsErrNotSupportedForNonWriter(t *testing.T) {
+	// mockProvider does NOT implement Writer.
+	real := &mockProvider{name: "ro"}
+	mc := newMemCache()
+	cp := WrapWithCache(real, mc, time.Minute, nil)
+	writer, ok := cp.(Writer)
+	if !ok {
+		t.Fatal("cachedProvider should always satisfy Writer at compile time")
+	}
+
+	_, err := writer.Put(context.Background(), PutRequest{Path: "p", Payload: map[string]string{"k": "v"}})
+	if err == nil || !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("Put: expected ErrNotSupported, got %v", err)
+	}
+	_, err = writer.Patch(context.Background(), PatchRequest{Path: "p"})
+	if err == nil || !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("Patch: expected ErrNotSupported, got %v", err)
+	}
+	err = writer.Delete(context.Background(), DeleteRequest{Path: "p"})
+	if err == nil || !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("Delete: expected ErrNotSupported, got %v", err)
+	}
+	if writer.Supports("put") {
+		t.Fatal("Supports should return false when inner is not a Writer")
 	}
 }

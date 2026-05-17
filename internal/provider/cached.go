@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/eliminyro/secretctl/internal/cache"
@@ -67,3 +68,58 @@ func (c *cachedProvider) Fetch(ctx context.Context, req FetchRequest) (*Secret, 
 
 	return nil, fetchErr
 }
+
+// Writer pass-through. The cache wrapper itself always satisfies provider.Writer
+// at compile time; at runtime each verb checks whether the wrapped provider
+// implements Writer and returns ErrNotSupported otherwise. After a successful
+// write, every cached entry under the path is invalidated via DeletePrefix —
+// providers key their cache as "<path>:<field>", so "<path>:" matches every
+// field for the secret.
+
+func (c *cachedProvider) Put(ctx context.Context, req PutRequest) (*Secret, error) {
+	w, ok := c.real.(Writer)
+	if !ok {
+		return nil, fmt.Errorf("%s: %w", c.real.Name(), ErrNotSupported)
+	}
+	sec, err := w.Put(ctx, req)
+	if err == nil {
+		_ = c.cache.DeletePrefix(ctx, c.real.Name(), req.Path+":")
+	}
+	return sec, err
+}
+
+func (c *cachedProvider) Patch(ctx context.Context, req PatchRequest) (*Secret, error) {
+	w, ok := c.real.(Writer)
+	if !ok {
+		return nil, fmt.Errorf("%s: %w", c.real.Name(), ErrNotSupported)
+	}
+	sec, err := w.Patch(ctx, req)
+	if err == nil {
+		_ = c.cache.DeletePrefix(ctx, c.real.Name(), req.Path+":")
+	}
+	return sec, err
+}
+
+func (c *cachedProvider) Delete(ctx context.Context, req DeleteRequest) error {
+	w, ok := c.real.(Writer)
+	if !ok {
+		return fmt.Errorf("%s: %w", c.real.Name(), ErrNotSupported)
+	}
+	err := w.Delete(ctx, req)
+	if err == nil {
+		_ = c.cache.DeletePrefix(ctx, c.real.Name(), req.Path+":")
+	}
+	return err
+}
+
+func (c *cachedProvider) Supports(verb string) bool {
+	w, ok := c.real.(Writer)
+	if !ok {
+		return false
+	}
+	return w.Supports(verb)
+}
+
+// Compile-time guard that *cachedProvider satisfies Writer. Runtime support
+// for the underlying provider is decided per-verb above.
+var _ Writer = (*cachedProvider)(nil)

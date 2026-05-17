@@ -41,7 +41,7 @@ func resolveWriter(ctx context.Context, name, providerFlag, pathFlag string) (*w
 		pName = providerFlag
 		path = pathFlag
 	default:
-		st, err := loadStore()
+		st, err := loadStoreForCmd()
 		if err != nil {
 			return nil, fmt.Errorf("loading store: %w", err)
 		}

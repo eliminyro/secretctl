@@ -108,6 +108,34 @@ func (c *sqliteCache) Delete(ctx context.Context, provider, key string) error {
 	return nil
 }
 
+// DeletePrefix removes all entries whose cache_key starts with keyPrefix.
+// SQLite LIKE with an explicit escape character handles _ and % literals
+// in the prefix correctly.
+func (c *sqliteCache) DeletePrefix(ctx context.Context, provider, keyPrefix string) error {
+	escaped := escapeLikePattern(keyPrefix)
+	_, err := c.db.ExecContext(ctx,
+		`DELETE FROM cache WHERE provider = ? AND cache_key LIKE ? ESCAPE '\'`,
+		provider, escaped+"%")
+	if err != nil {
+		return fmt.Errorf("cache: delete prefix: %w", err)
+	}
+	return nil
+}
+
+// escapeLikePattern escapes the SQL LIKE wildcards (%, _) and the escape
+// character itself so the resulting pattern matches the literal prefix.
+func escapeLikePattern(s string) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b == '\\' || b == '%' || b == '_' {
+			out = append(out, '\\')
+		}
+		out = append(out, b)
+	}
+	return string(out)
+}
+
 func (c *sqliteCache) Close() error {
 	return c.db.Close()
 }

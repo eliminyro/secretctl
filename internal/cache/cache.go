@@ -29,5 +29,9 @@ type Cache interface {
 	Get(ctx context.Context, provider, key string) (*Entry, error)
 	Put(ctx context.Context, provider, key, value string, ttl time.Duration) error
 	Delete(ctx context.Context, provider, key string) error
+	// DeletePrefix removes every entry whose key starts with keyPrefix
+	// under the given provider. Used after a write to invalidate every
+	// cached field of a secret in one call.
+	DeletePrefix(ctx context.Context, provider, keyPrefix string) error
 	Close() error
 }

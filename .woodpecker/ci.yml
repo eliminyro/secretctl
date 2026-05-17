@@ -63,7 +63,7 @@ steps:
       - until curl -sf -o /dev/null http://vault:8200/v1/sys/health; do sleep 1; done
       - curl -sf -X POST -H "X-Vault-Token:root" -d '{"data":{"api_key":"expected-12345"}}' http://vault:8200/v1/secret/data/test
       - go install .
-      - export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestExecVaultSmoke
+      - export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run 'TestExecVaultSmoke|TestVaultWriteRoundtrip|TestVaultDeleteSoftRecoverable'
     depends_on: []
 
   - name: auto-merge

@@ -64,12 +64,35 @@ func runPatch(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("patch %q: %w", name, err)
 	}
 
+	if mirrorErr := mirrorPut(ctx, name, bind, &provider.PutRequest{
+		Path:    bind.Path,
+		Payload: stringMapFromUpdates(updates),
+	}, sec); mirrorErr != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+			"warning: %s: local mirror failed; next read will refetch (%v)\n", name, mirrorErr)
+	}
+
 	if sec != nil && sec.Version != "" {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: patch ok (version %s)\n", name, sec.Version)
 	} else {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: patch ok\n", name)
 	}
 	return nil
+}
+
+// stringMapFromUpdates is a stop-gap for mirrorPut's payload arg: it collapses
+// updates into a plain map. Nil-valued (removed) keys are dropped — they
+// would have been removed from the upstream secret too. The Patch response's
+// Value (when present) overrides this anyway in mirrorPut.
+func stringMapFromUpdates(updates map[string]*string) map[string]string {
+	out := make(map[string]string, len(updates))
+	for k, v := range updates {
+		if v == nil {
+			continue
+		}
+		out[k] = *v
+	}
+	return out
 }
 
 // buildPatchUpdates assembles the Updates map for a PatchRequest. Positional

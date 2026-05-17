@@ -16,6 +16,19 @@ import (
 	"github.com/eliminyro/secretctl/internal/store/syncstore"
 )
 
+// testStoreOverride, when non-nil, replaces the Store returned by loadStoreForCmd().
+// Set by tests via t.Cleanup-protected assignment.
+var testStoreOverride store.Store
+
+// loadStoreForCmd returns the Store used by CLI commands. Tests can inject a
+// custom Store by setting testStoreOverride.
+func loadStoreForCmd() (store.Store, error) {
+	if testStoreOverride != nil {
+		return testStoreOverride, nil
+	}
+	return loadStore()
+}
+
 // loadConfig loads the application configuration once.
 func loadConfig() (config.Config, error) {
 	return config.Load(cfgFile)

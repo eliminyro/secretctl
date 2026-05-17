@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -152,5 +153,69 @@ func TestDeleteCmd_ProviderNotWritable(t *testing.T) {
 	err := rootCmd.Execute()
 	if err == nil || !errors.Is(err, provider.ErrNotSupported) {
 		t.Fatalf("expected ErrNotSupported, got %v", err)
+	}
+}
+
+func TestDeleteCmd_EvictsLocalRow(t *testing.T) {
+	resetDeleteFlags(t)
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name: "known", Provider: "stub", Path: "kv/p", Value: []byte("x"), Version: 1,
+	})
+	_ = newStubWriter(t, "stub")
+
+	rootCmd.SetArgs([]string{"delete", "known"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+
+	st := openTestStore(t, dir)
+	defer func() { _ = st.Close() }()
+	if _, err := st.Get(context.Background(), "known"); err == nil {
+		t.Fatal("expected ErrNotFound after delete, got row still present")
+	}
+}
+
+func TestDeleteCmd_SoftHintForVault(t *testing.T) {
+	resetDeleteFlags(t)
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name: "vk", Provider: "vault", Path: "ansible@p", Value: []byte("x"), Version: 1,
+	})
+	w := newStubWriter(t, "vault")
+	_ = w
+
+	rootCmd.SetArgs([]string{"delete", "vk"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	if !strings.Contains(buf.String(), "recoverable") {
+		t.Fatalf("expected soft-delete hint, got: %s", buf.String())
+	}
+}
+
+func TestDeleteCmd_NoSoftHintForPermanent(t *testing.T) {
+	resetDeleteFlags(t)
+	dir := setupTestConfig(t)
+	seedSecret(t, dir, &store.SecretRecord{
+		Name: "vk", Provider: "vault", Path: "ansible@p", Value: []byte("x"), Version: 1,
+	})
+	_ = newStubWriter(t, "vault")
+
+	rootCmd.SetArgs([]string{"delete", "vk", "--permanent"})
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetErr(buf)
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	if strings.Contains(buf.String(), "recoverable") {
+		t.Fatalf("permanent delete should not show recoverable hint, got: %s", buf.String())
 	}
 }
