@@ -26,7 +26,7 @@ services:
     volumes:
       - /tmp/secretctl-ci/k3s:/kube
     commands:
-      - server --disable=traefik,metrics-server --tls-san=k3s
+      - 'k3s server --disable=traefik,metrics-server --tls-san=k3s'
 
 steps:
   - name: test
@@ -88,10 +88,10 @@ steps:
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
       - /tmp/secretctl-ci/k3s:/kube
     commands:
-      - 'until [ -s /kube/kubeconfig ]; do sleep 1; done'
+      - 'for i in $(seq 1 60); do [ -s /kube/kubeconfig ] && break; sleep 2; done; [ -s /kube/kubeconfig ] || { echo "k3s never produced kubeconfig (timed out after 120s)"; exit 1; }'
       - 'sed -i "s|server: https://[^[:space:]]*|server: https://k3s:6443|" /kube/kubeconfig'
       - 'which kubectl || (curl -sLo /usr/local/bin/kubectl https://dl.k8s.io/release/v1.31.5/bin/linux/amd64/kubectl && chmod +x /usr/local/bin/kubectl)'
-      - until kubectl get nodes 2>/dev/null; do sleep 1; done
+      - 'for i in $(seq 1 60); do kubectl get nodes 2>/dev/null && break; sleep 2; done; kubectl get nodes || { echo "k3s api never became ready (timed out after 120s)"; exit 1; }'
       - go install .
       - export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestK8sWriteRoundtrip
     depends_on: []

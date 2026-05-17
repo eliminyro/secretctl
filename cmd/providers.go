@@ -10,6 +10,7 @@ import (
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/provider/gcp"
+	"github.com/eliminyro/secretctl/internal/provider/github"
 	"github.com/eliminyro/secretctl/internal/provider/k8s"
 	"github.com/eliminyro/secretctl/internal/provider/vault"
 )
@@ -107,6 +108,17 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 		contextName := ref.Config["context"]       // optional, defaults to current-context
 		namespace := ref.Config["namespace"]       // optional, defaults to kubeconfig namespace
 		return k8s.NewFromKubeConfig(kubeconfigPath, contextName, namespace)
+
+	case "github":
+		token := ref.Config["token"]
+		owner := ref.Config["owner"]
+		if token == "" {
+			return nil, fmt.Errorf("github: token not configured")
+		}
+		if owner == "" {
+			return nil, fmt.Errorf("github: owner not configured")
+		}
+		return github.New(token, owner), nil
 
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", ref.Type)
