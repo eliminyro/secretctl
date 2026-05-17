@@ -7,9 +7,12 @@ import (
 	"testing"
 )
 
-// TestVaultWriteRoundtrip runs put → get → patch → get → delete → get against
-// real Vault and asserts each transition. Requires SECRETCTL_E2E=1, VAULT_ADDR,
-// VAULT_TOKEN, and the secretctl binary on PATH (CI sets up all four).
+// TestVaultWriteRoundtrip runs put → read → patch → read → delete → read
+// against real Vault and asserts each transition. Reads go through
+// `secretctl exec` with a `{{vault:...}}` template, which is the canonical
+// read path (`secretctl get --field` looks at local metadata, not provider
+// data). Requires SECRETCTL_E2E=1, VAULT_ADDR, VAULT_TOKEN, and the secretctl
+// binary on PATH (CI sets up all four).
 func TestVaultWriteRoundtrip(t *testing.T) {
 	if os.Getenv("SECRETCTL_E2E") != "1" {
 		t.Skip("SECRETCTL_E2E not set")
@@ -23,13 +26,14 @@ func TestVaultWriteRoundtrip(t *testing.T) {
 	home := writeTestConfig(t, vaultAddr, vaultToken)
 	t.Setenv("HOME", home)
 
-	// 1. put — create new secret 'rt' at secret@roundtrip with k1=v1
+	// 1. put — create new secret 'rt' at secret@roundtrip with k1=v1, k2=v2
 	mustRun(t, "secretctl", "put", "rt",
 		"--provider", "vault", "--path", "secret@roundtrip",
 		"--field", "k1=v1", "--field", "k2=v2")
 
-	// 2. get — verify both fields readable
-	out := mustRun(t, "secretctl", "get", "rt", "--field", "k1")
+	// 2. exec → verify k1 made it to Vault
+	out := mustRun(t, "secretctl", "exec", "--",
+		"printf", "%s", "{{vault:secret@roundtrip:k1}}")
 	if strings.TrimSpace(out) != "v1" {
 		t.Fatalf("after put: k1 = %q, want v1", strings.TrimSpace(out))
 	}
@@ -37,21 +41,24 @@ func TestVaultWriteRoundtrip(t *testing.T) {
 	// 3. patch — set k3, remove k1
 	mustRun(t, "secretctl", "patch", "rt", "k3=v3", "--remove", "k1")
 
-	// 4. get — k3 present, k1 missing
-	out = mustRun(t, "secretctl", "get", "rt", "--field", "k3")
+	// 4. exec → k3 present, k1 missing
+	out = mustRun(t, "secretctl", "exec", "--",
+		"printf", "%s", "{{vault:secret@roundtrip:k3}}")
 	if strings.TrimSpace(out) != "v3" {
 		t.Fatalf("after patch: k3 = %q, want v3", strings.TrimSpace(out))
 	}
-	if _, err := runCmd("secretctl", "get", "rt", "--field", "k1"); err == nil {
-		t.Fatal("after patch: k1 should be removed, got value")
+	if _, err := runCmd("secretctl", "exec", "--",
+		"printf", "%s", "{{vault:secret@roundtrip:k1}}"); err == nil {
+		t.Fatal("after patch: k1 should be removed from Vault, got value")
 	}
 
 	// 5. delete --version all — wipe completely
 	mustRun(t, "secretctl", "delete", "rt", "--version", "all")
 
-	// 6. get — should fail (secret destroyed in Vault, local row evicted)
-	if _, err := runCmd("secretctl", "get", "rt", "--field", "k2"); err == nil {
-		t.Fatal("after delete --version all: get should fail")
+	// 6. exec → secret destroyed in Vault; template resolution should fail.
+	if _, err := runCmd("secretctl", "exec", "--",
+		"printf", "%s", "{{vault:secret@roundtrip:k2}}"); err == nil {
+		t.Fatal("after delete --version all: exec should fail")
 	}
 }
 
