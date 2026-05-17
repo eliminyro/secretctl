@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,21 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/provider"
 )
+
+// newClientRequestToken returns a UUIDv4 suitable for the AWS Secrets
+// Manager ClientRequestToken parameter on CreateSecret / PutSecretValue.
+// AWS docs mark this as optional, but localstack (and some real-account
+// configurations) enforce it. Per-request UUIDs preserve idempotency
+// semantics — duplicate calls with the same token are deduped server-side.
+func newClientRequestToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
 
 // Provider implements provider.Provider for AWS Secrets Manager.
 type Provider struct {
@@ -172,8 +188,14 @@ func (p *Provider) Put(ctx context.Context, req provider.PutRequest) (*provider.
 		return nil, fmt.Errorf("aws: no payload (use --value or --field)")
 	}
 
+	tok, err := newClientRequestToken()
+	if err != nil {
+		return nil, fmt.Errorf("aws: generating client request token: %w", err)
+	}
+
 	// Try PutSecretValue first — this is the common case (secret exists).
-	putPayload := fmt.Sprintf(`{"SecretId":%q,"SecretString":%q}`, req.Path, secretString)
+	putPayload := fmt.Sprintf(`{"SecretId":%q,"SecretString":%q,"ClientRequestToken":%q}`,
+		req.Path, secretString, tok)
 	body, err := p.doRequest(ctx, "secretsmanager.PutSecretValue", putPayload)
 	if err == nil {
 		return parseAWSWriteResponse(body, req.Path)
@@ -183,7 +205,8 @@ func (p *Provider) Put(ctx context.Context, req provider.PutRequest) (*provider.
 	}
 
 	// Fall back to CreateSecret.
-	createPayload := fmt.Sprintf(`{"Name":%q,"SecretString":%q}`, req.Path, secretString)
+	createPayload := fmt.Sprintf(`{"Name":%q,"SecretString":%q,"ClientRequestToken":%q}`,
+		req.Path, secretString, tok)
 	body, err = p.doRequest(ctx, "secretsmanager.CreateSecret", createPayload)
 	if err != nil {
 		return nil, fmt.Errorf("aws: create %s: %w", req.Path, err)
@@ -266,7 +289,12 @@ func (p *Provider) Patch(ctx context.Context, req provider.PatchRequest) (*provi
 	if err != nil {
 		return nil, fmt.Errorf("aws: patch %s: marshaling merged payload: %w", req.Path, err)
 	}
-	putPayload := fmt.Sprintf(`{"SecretId":%q,"SecretString":%q}`, req.Path, string(merged))
+	tok, err := newClientRequestToken()
+	if err != nil {
+		return nil, fmt.Errorf("aws: patch %s: %w", req.Path, err)
+	}
+	putPayload := fmt.Sprintf(`{"SecretId":%q,"SecretString":%q,"ClientRequestToken":%q}`,
+		req.Path, string(merged), tok)
 	body, err = p.doRequest(ctx, "secretsmanager.PutSecretValue", putPayload)
 	if err != nil {
 		return nil, fmt.Errorf("aws: patch %s: %w", req.Path, err)
