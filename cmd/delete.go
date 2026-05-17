@@ -41,7 +41,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 
 	bind, err := resolveWriter(ctx, name, "", "")
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "delete %q: %v\n", name, err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "delete %q: %v\n", name, err)
 		return err
 	}
 
@@ -58,7 +58,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	// TODO(phase1): per spec §6, append "(recoverable; see backend docs for undelete)"
 	// when this was a soft delete against a versioned backend (Vault/GCP/AWS).
 	// Deferred until a real Writer-implementing provider lands.
-	fmt.Fprintf(cmd.OutOrStdout(), "%s: deleted (version=%s, permanent=%v)\n",
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: deleted (version=%s, permanent=%v)\n",
 		name, deleteVersion, deletePermanent)
 	return nil
 }

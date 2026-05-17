@@ -45,7 +45,7 @@ func runPatch(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 	bind, err := resolveWriter(ctx, name, "", "")
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "patch %q: %v\n", name, err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "patch %q: %v\n", name, err)
 		return err
 	}
 
@@ -65,9 +65,9 @@ func runPatch(cmd *cobra.Command, args []string) error {
 	}
 
 	if sec != nil && sec.Version != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: patch ok (version %s)\n", name, sec.Version)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: patch ok (version %s)\n", name, sec.Version)
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: patch ok\n", name)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: patch ok\n", name)
 	}
 	return nil
 }

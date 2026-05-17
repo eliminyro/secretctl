@@ -57,7 +57,7 @@ func runPut(cmd *cobra.Command, args []string) error {
 
 	bind, err := resolveWriter(ctx, name, putProvider, putPath)
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "put %q: %v\n", name, err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "put %q: %v\n", name, err)
 		return err
 	}
 
@@ -72,9 +72,9 @@ func runPut(cmd *cobra.Command, args []string) error {
 	}
 
 	if sec != nil && sec.Version != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: put ok (version %s)\n", name, sec.Version)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: put ok (version %s)\n", name, sec.Version)
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: put ok\n", name)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: put ok\n", name)
 	}
 	return nil
 }
