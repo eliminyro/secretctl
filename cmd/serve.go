@@ -9,7 +9,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/eliminyro/secretctl/internal/config"
+	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/server"
+	"github.com/eliminyro/secretctl/internal/server/woodpecker"
 	"github.com/eliminyro/secretctl/internal/store/encstore"
 )
 
@@ -89,6 +91,38 @@ func runServe(cmd *cobra.Command, args []string) error {
 		return st.Close()
 	})
 
+	// Woodpecker secret-extension wiring. All-or-nothing: if Enabled is true
+	// we require ServerURL and VaultProvider, look up the named provider from
+	// the same registry used by other commands, and pass a *Verifier into the
+	// router. Misconfigurations are surfaced here, before the server starts
+	// listening, rather than at request time.
+	var wpProvider provider.Provider
+	var wpVerifier *woodpecker.Verifier
+	var wpPrefix string
+	if cfg.Woodpecker.Enabled {
+		if cfg.Woodpecker.ServerURL == "" {
+			return fmt.Errorf("woodpecker: server_url required when enabled")
+		}
+		if cfg.Woodpecker.VaultProvider == "" {
+			return fmt.Errorf("woodpecker: vault_provider required when enabled")
+		}
+		reg, regErr := loadProvidersFromConfig(cfg)
+		if regErr != nil {
+			return fmt.Errorf("woodpecker: building provider registry: %w", regErr)
+		}
+		p, ok := reg.Get(cfg.Woodpecker.VaultProvider)
+		if !ok {
+			return fmt.Errorf("woodpecker: vault_provider %q not found in providers[]",
+				cfg.Woodpecker.VaultProvider)
+		}
+		wpProvider = p
+		wpVerifier = woodpecker.NewVerifier(cfg.Woodpecker.ServerURL)
+		wpPrefix = cfg.Woodpecker.PathPrefix
+		if wpPrefix == "" {
+			wpPrefix = "kv/woodpecker"
+		}
+	}
+
 	router := server.BuildRouter(server.RouterConfig{
 		Store:        st,
 		Logger:       logger,
@@ -97,6 +131,9 @@ func runServe(cmd *cobra.Command, args []string) error {
 		OIDCClientID: envOrDefault("AUTH_OIDC_CLIENT_ID", cfg.Auth.OIDC.ClientID),
 		CORSOrigins:  cfg.Server.CORSOrigins,
 		RateLimitRPM: cfg.Server.RateLimitRPM,
+		WPProvider:   wpProvider,
+		WPVerifier:   wpVerifier,
+		WPPathPrefix: wpPrefix,
 	})
 	srv.SetHandler(router)
 

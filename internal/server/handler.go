@@ -10,13 +10,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/eliminyro/secretctl/internal/server/woodpecker"
 	"github.com/eliminyro/secretctl/internal/store"
 )
 
 // handlers groups HTTP handlers with their dependencies.
 type handlers struct {
-	store  store.Store
-	logger *slog.Logger
+	store      store.Store
+	logger     *slog.Logger
+	wpResolver *woodpecker.Resolver // nil when /wp is not configured
 }
 
 // --- JSON types ---
@@ -268,4 +270,46 @@ func (h *handlers) handleTouchSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleWoodpeckerExtension implements the Woodpecker CI Secret Extension
+// protocol. Requests reach this handler only after the RFC 9421 signature
+// middleware has verified the request signature against the cached
+// Woodpecker-server ed25519 public key.
+//
+// Protocol: see https://woodpecker-ci.org/docs/usage/extensions/secret-extension
+//   - 200 + {"secrets":[...]} when at least one secret is resolved.
+//   - 204 (no body) when the Vault path has no entries (or the directory does
+//     not exist), so Woodpecker falls back to its own resolution chain.
+//   - 400 on malformed JSON or missing repo identifiers.
+//   - 404 if /wp is not configured (defense-in-depth: the route is normally
+//     not even mounted in that case).
+func (h *handlers) handleWoodpeckerExtension(w http.ResponseWriter, r *http.Request) {
+	if h.wpResolver == nil {
+		writeError(w, http.StatusNotFound, "woodpecker endpoint not configured")
+		return
+	}
+
+	var req woodpecker.Request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if req.Repo.Owner == "" || req.Repo.Name == "" {
+		writeError(w, http.StatusBadRequest, "repo.owner and repo.name required")
+		return
+	}
+
+	secrets, err := h.wpResolver.Resolve(r.Context(), req.Repo.Owner, req.Repo.Name)
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "woodpecker resolve failed",
+			"owner", req.Repo.Owner, "repo", req.Repo.Name, "error", err)
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(secrets) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, woodpecker.Response{Secrets: secrets})
 }

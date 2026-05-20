@@ -8,6 +8,8 @@ import (
 
 	"github.com/eliminyro/secretctl/internal/auth"
 	"github.com/eliminyro/secretctl/internal/middleware"
+	"github.com/eliminyro/secretctl/internal/provider"
+	"github.com/eliminyro/secretctl/internal/server/woodpecker"
 	"github.com/eliminyro/secretctl/internal/store"
 )
 
@@ -20,6 +22,14 @@ type RouterConfig struct {
 	OIDCClientID string
 	CORSOrigins  string
 	RateLimitRPM int
+
+	// Woodpecker secret-extension wiring. All three must be non-nil/non-empty
+	// to enable /wp. The route mounts at the router root with only the
+	// signature middleware in front of it — it deliberately bypasses
+	// bearer-token / OIDC auth.
+	WPProvider   provider.Provider
+	WPVerifier   *woodpecker.Verifier
+	WPPathPrefix string
 }
 
 // BuildRouter creates a chi.Router with all middleware and API routes wired.
@@ -46,6 +56,14 @@ func BuildRouter(cfg RouterConfig) chi.Router {
 
 	// Health is always unauthenticated
 	r.Get("/health", h.handleHealth)
+
+	// Woodpecker secret extension: mounted BEFORE /api/v1 so it sits at the
+	// router root, fronted only by the RFC 9421 signature middleware (no
+	// bearer-token / OIDC auth).
+	if cfg.WPProvider != nil && cfg.WPVerifier != nil && cfg.WPPathPrefix != "" {
+		h.wpResolver = woodpecker.NewResolver(cfg.WPProvider, cfg.WPPathPrefix)
+		r.With(cfg.WPVerifier.Middleware).Post("/wp", h.handleWoodpeckerExtension)
+	}
 
 	// Build auth middleware if configured
 	var authMW *auth.Middleware
