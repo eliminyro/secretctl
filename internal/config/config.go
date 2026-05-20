@@ -16,15 +16,25 @@ type CacheConfig struct {
 }
 
 type Config struct {
-	Server    ServerConfig  `yaml:"server"`
-	Auth      AuthConfig    `yaml:"auth"`
-	Store     StoreConfig   `yaml:"store"`
-	Crypto    CryptoConfig  `yaml:"crypto"`
-	Providers []ProviderRef `yaml:"providers"`
-	Notify    NotifyConfig  `yaml:"notify"`
-	Remote    RemoteConfig  `yaml:"remote"`
-	Cache     CacheConfig   `yaml:"cache"`
-	Offline   bool          `yaml:"offline"`
+	Server     ServerConfig     `yaml:"server"`
+	Auth       AuthConfig       `yaml:"auth"`
+	Store      StoreConfig      `yaml:"store"`
+	Crypto     CryptoConfig     `yaml:"crypto"`
+	Providers  []ProviderRef    `yaml:"providers"`
+	Notify     NotifyConfig     `yaml:"notify"`
+	Remote     RemoteConfig     `yaml:"remote"`
+	Cache      CacheConfig      `yaml:"cache"`
+	Offline    bool             `yaml:"offline"`
+	Woodpecker WoodpeckerConfig `yaml:"woodpecker"`
+}
+
+// WoodpeckerConfig configures the /wp Woodpecker secret-extension endpoint.
+// Disabled unless Enabled=true AND VaultProvider names a registered provider.
+type WoodpeckerConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	ServerURL     string `yaml:"server_url"`     // e.g. https://woodpecker.example.com
+	VaultProvider string `yaml:"vault_provider"` // name in providers[]
+	PathPrefix    string `yaml:"path_prefix"`    // default "kv/woodpecker"
 }
 
 type RemoteConfig struct {
@@ -112,6 +122,9 @@ func Defaults() Config {
 		Cache: CacheConfig{
 			Enabled:    true,
 			DefaultTTL: 15 * time.Minute,
+		},
+		Woodpecker: WoodpeckerConfig{
+			PathPrefix: "kv/woodpecker",
 		},
 	}
 }

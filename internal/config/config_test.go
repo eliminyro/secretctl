@@ -195,6 +195,43 @@ func TestDefaultsOfflineFalse(t *testing.T) {
 	}
 }
 
+func TestLoadWoodpeckerConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	data := []byte(`
+woodpecker:
+  enabled: true
+  server_url: "https://woodpecker.example.com"
+  vault_provider: "myvault"
+  path_prefix: "kv/wp"
+`)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Woodpecker.Enabled {
+		t.Error("expected enabled=true")
+	}
+	if cfg.Woodpecker.ServerURL != "https://woodpecker.example.com" {
+		t.Errorf("server_url: got %q", cfg.Woodpecker.ServerURL)
+	}
+	if cfg.Woodpecker.VaultProvider != "myvault" {
+		t.Errorf("vault_provider: got %q", cfg.Woodpecker.VaultProvider)
+	}
+	if cfg.Woodpecker.PathPrefix != "kv/wp" {
+		t.Errorf("path_prefix: got %q", cfg.Woodpecker.PathPrefix)
+	}
+}
+
+func TestDefaultsWoodpeckerPathPrefix(t *testing.T) {
+	if Defaults().Woodpecker.PathPrefix != "kv/woodpecker" {
+		t.Errorf("default path_prefix: got %q", Defaults().Woodpecker.PathPrefix)
+	}
+}
+
 func TestLoadCryptoAndPartialConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "partial.yaml")
