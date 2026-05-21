@@ -143,23 +143,19 @@ steps:
       - 'export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestAWSWriteRoundtrip'
     depends_on: []
 
-  - name: auto-merge
-    image: curlimages/curl
-    environment:
-      GH_TOKEN:
-        from_secret: gh_repo_token
+  - name: wp-smoke
+    image: alpine
     commands:
-      - 'curl -sf -X PUT -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$CI_REPO/pulls/$CI_COMMIT_PULL_REQUEST/merge" -d "{\"merge_method\":\"squash\"}"'
-    depends_on:
-      - test
-      - fmt
-      - lint
-      - smoke
-      - k8s-smoke
-      - gh-smoke
-      - aws-smoke
-    when:
-      - event: pull_request
+      # secretctl /wp resolver returns the secret value as a JSON blob of all
+      # fields, not the unwrapped string — see resolver.go: Fetch with empty
+      # Field returns map-encoded value. Tolerant grep against the known value.
+      - 'echo "$WP_SMOKE_TEST" | grep -q "hello-from-extension" && echo "WP EXTENSION OK" || { echo "WP EXTENSION FAIL: got=[$WP_SMOKE_TEST]"; exit 1; }'
+    secrets: [wp_smoke_test]
+    depends_on: []
+
+  # auto-merge removed for this throwaway smoke-test branch — PR is meant to
+  # be closed without merging. Restore from master before any other change to
+  # ci.yml gets pulled in.
 
   - name: build-and-push
     image: docker:27
