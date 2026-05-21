@@ -16,12 +16,13 @@ import (
 	"github.com/yaronf/httpsign"
 )
 
-// keyID is the Woodpecker-server-fixed value of the "keyid" signature
-// parameter. The Woodpecker server signs with this label; we reject any
-// signature carrying a different keyid.
-const keyID = "woodpecker-ci-extensions"
-
 // Verifier holds the Woodpecker server URL and a lazily-fetched ed25519 public key.
+//
+// Woodpecker's signer (server/services/utils/http.go) uses
+// SetSignatureName("woodpecker-ci-extensions") for the signature label but
+// does NOT set the keyid parameter — see httpsign.NewSignConfig() defaults.
+// Security therefore rests on ed25519 verification with the public key
+// fetched from /api/signature/public-key, not on a keyid check.
 type Verifier struct {
 	serverURL  string
 	httpClient *http.Client
@@ -132,8 +133,15 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 			if nerr == nil && len(names) > 0 {
 				sigName = names[0]
 			}
+			// Woodpecker's signer uses `httpsign.NewSignConfig()` defaults — it does
+			// not set a keyid parameter on the signature input (see
+			// woodpecker-ci/woodpecker server/services/utils/http.go). Calling
+			// SetKeyID on the verifier would force-match an absent inbound keyid
+			// and reject every Woodpecker request. The signature-name match
+			// ("woodpecker-ci-extensions", via SetSignatureName on the signer) is
+			// already enforced through the sigName returned from
+			// RequestSignatureNames above, so omitting SetKeyID is correct.
 			cfg := httpsign.NewVerifyConfig().
-				SetKeyID(keyID).
 				SetVerifyCreated(false). // Woodpecker may omit the created param; we lean on signature freshness via TLS+ed25519
 				SetRejectExpired(true)
 			ver, vErr := httpsign.NewEd25519Verifier(

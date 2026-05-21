@@ -80,9 +80,11 @@ func pemEncodeEd25519Pub(t *testing.T, pub ed25519.PublicKey) []byte {
 // "content-digest"). The body must already be set on req.
 func signWoodpeckerRequest(t *testing.T, req *http.Request, priv ed25519.PrivateKey) {
 	t.Helper()
+	// Match Woodpecker's actual signer — defaults, no SetKeyID.
+	// See woodpecker-ci/woodpecker server/services/utils/http.go.
 	signer, err := httpsign.NewEd25519Signer(
 		priv,
-		httpsign.NewSignConfig().SetKeyID("woodpecker-ci-extensions"),
+		httpsign.NewSignConfig(),
 		httpsign.Headers("@request-target", "content-digest"),
 	)
 	if err != nil {
@@ -130,16 +132,23 @@ func TestWoodpeckerHandler_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Resolver lists org-level (acme/) and repo-level (acme/web/) and merges.
+	// Org returns 404 here; repo returns the two test secrets.
 	fp := &wpFakeProvider{
 		name: "myvault",
 		listFn: func(_ context.Context, path string) ([]provider.ListEntry, error) {
-			if path != "kv@woodpecker/acme/web/" {
-				t.Errorf("List path = %q, want kv@woodpecker/acme/web/", path)
+			switch path {
+			case "kv@woodpecker/acme/":
+				return nil, fmt.Errorf("listing %s: status 404: not found", path)
+			case "kv@woodpecker/acme/web/":
+				return []provider.ListEntry{
+					{Name: "db_password"},
+					{Name: "api_token"},
+				}, nil
+			default:
+				t.Errorf("unexpected List path = %q", path)
+				return nil, fmt.Errorf("unexpected path")
 			}
-			return []provider.ListEntry{
-				{Name: "db_password"},
-				{Name: "api_token"},
-			}, nil
 		},
 		fetchFn: func(_ context.Context, req provider.FetchRequest) (*provider.Secret, error) {
 			return &provider.Secret{Name: req.Path, Value: "v-" + req.Path}, nil
