@@ -145,12 +145,16 @@ steps:
 
   - name: wp-smoke
     image: alpine
+    environment:
+      # Woodpecker v3 deprecated `secrets: [name]` in favour of from_secret:
+      # under environment:. The extension is only consulted via this syntax.
+      WP_SMOKE_TEST:
+        from_secret: wp_smoke_test
     commands:
       # secretctl /wp resolver returns the secret value as a JSON blob of all
       # fields, not the unwrapped string — see resolver.go: Fetch with empty
       # Field returns map-encoded value. Tolerant grep against the known value.
       - 'echo "$WP_SMOKE_TEST" | grep -q "hello-from-extension" && echo "WP EXTENSION OK" || { echo "WP EXTENSION FAIL: got=[$WP_SMOKE_TEST]"; exit 1; }'
-    secrets: [wp_smoke_test]
     depends_on: []
 
   # auto-merge removed for this throwaway smoke-test branch — PR is meant to
