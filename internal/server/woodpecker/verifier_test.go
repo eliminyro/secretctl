@@ -113,9 +113,11 @@ func signedRoundtrip(t *testing.T, pub ed25519.PublicKey, priv ed25519.PrivateKe
 	wrappedSrv := httptest.NewServer(v.Middleware(next))
 	t.Cleanup(wrappedSrv.Close)
 
+	// Match Woodpecker's actual signer config (no SetKeyID).
+	// See woodpecker-ci/woodpecker server/services/utils/http.go.
 	signer, err := httpsign.NewEd25519Signer(
 		priv,
-		httpsign.NewSignConfig().SetKeyID(keyID),
+		httpsign.NewSignConfig(),
 		httpsign.Headers("@request-target", "content-digest"),
 	)
 	if err != nil {
