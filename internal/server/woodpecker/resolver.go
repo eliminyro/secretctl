@@ -28,15 +28,22 @@ func NewResolver(p provider.Provider, prefix string) *Resolver {
 	return &Resolver{provider: p, prefix: strings.TrimRight(prefix, "/")}
 }
 
-// Resolve fetches secrets for a pipeline by listing two paths:
-//   - <prefix>/<owner>/         (org-level, shared across all repos)
-//   - <prefix>/<owner>/<repo>/  (repo-level)
+// Resolve fetches secrets for a pipeline by listing two Vault entries:
+//   - <prefix>/<owner>         (org-level, one entry whose fields = secret names)
+//   - <prefix>/<owner>/<repo>  (repo-level, same shape)
 //
-// Both lists are merged; repo-level entries override org-level ones on name
-// collision. Sub-directory entries returned by the provider (vault marks them
-// with a trailing "/") are skipped. A missing directory at either level is
-// not an error — Woodpecker should still receive whatever the other level
-// provides. Returns (nil, nil) when neither level yields any secret.
+// Each field within an entry becomes one Woodpecker secret. Fields from the
+// repo entry override fields with the same name in the org entry. A missing
+// entry at either level is not an error — Woodpecker still receives whatever
+// the other level provides. Returns (nil, nil) when neither entry yields a
+// field.
+//
+// Note on the data model: this is the "fields-per-entry" layout, where
+// related secrets for one repo live in a single Vault KV entry. The
+// alternative "one-entry-per-secret" layout (each leaf = one secret with a
+// `value` field) is NOT supported because the Vault provider returns
+// all-fields-as-JSON when no field is specified — Woodpecker would receive
+// `{"value":"..."}` rather than the raw string.
 func (r *Resolver) Resolve(ctx context.Context, owner, repo string) ([]Secret, error) {
 	if owner == "" || repo == "" {
 		return nil, fmt.Errorf("woodpecker resolver: owner and repo required")
@@ -50,16 +57,19 @@ func (r *Resolver) Resolve(ctx context.Context, owner, repo string) ([]Secret, e
 	if sub != "" {
 		base += sub + "/"
 	}
-	orgBase := base + owner + "/"
-	repoBase := base + owner + "/" + repo + "/"
+	// No trailing slash: the Vault provider treats these as leaf paths and
+	// returns the entry's field names from List(), and a specific field's
+	// value from Fetch(Field=...).
+	orgPath := base + owner
+	repoPath := base + owner + "/" + repo
 
-	// Merge into a map keyed by secret name so repo overrides org cleanly.
+	// Merge into a map keyed by field/secret name so repo overrides org.
 	merged := map[string]Secret{}
 
-	if err := r.collect(ctx, orgBase, merged); err != nil {
+	if err := r.collect(ctx, orgPath, merged); err != nil {
 		return nil, err
 	}
-	if err := r.collect(ctx, repoBase, merged); err != nil {
+	if err := r.collect(ctx, repoPath, merged); err != nil {
 		return nil, err
 	}
 
@@ -73,28 +83,34 @@ func (r *Resolver) Resolve(ctx context.Context, owner, repo string) ([]Secret, e
 	return out, nil
 }
 
-// collect lists secrets at base, fetches each non-directory entry, and writes
-// them into dest. Sub-directory entries (repo subdirs when listing org-level)
-// are skipped. A 404/not-found list is treated as "no secrets here" rather
-// than an error, since either level is optional.
-func (r *Resolver) collect(ctx context.Context, base string, dest map[string]Secret) error {
-	entries, err := r.provider.List(ctx, base)
+// collect reads the entry at entryPath, treating each of its fields as one
+// Woodpecker secret. Field names become secret names; field string values
+// become secret values. A 404/not-found at this path is treated as "no
+// secrets here" rather than an error, since either level (org or repo) is
+// optional.
+func (r *Resolver) collect(ctx context.Context, entryPath string, dest map[string]Secret) error {
+	entries, err := r.provider.List(ctx, entryPath)
 	if err != nil {
 		if isNotFound(err) {
 			return nil
 		}
-		return fmt.Errorf("list %s: %w", base, err)
+		return fmt.Errorf("list %s: %w", entryPath, err)
 	}
 	for _, e := range entries {
+		// In the fields-per-entry layout there shouldn't be sub-directories
+		// returned by List() on a leaf path, but defend against it.
 		if e.IsDir {
 			continue
 		}
-		sec, fErr := r.provider.Fetch(ctx, provider.FetchRequest{Path: base + e.Name})
+		sec, fErr := r.provider.Fetch(
+			ctx,
+			provider.FetchRequest{Path: entryPath, Field: e.Name},
+		)
 		if fErr != nil {
 			if isNotFound(fErr) {
 				continue
 			}
-			return fmt.Errorf("fetch %s%s: %w", base, e.Name, fErr)
+			return fmt.Errorf("fetch %s field %s: %w", entryPath, e.Name, fErr)
 		}
 		dest[e.Name] = Secret{
 			Name:   e.Name,

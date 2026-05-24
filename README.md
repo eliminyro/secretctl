@@ -33,30 +33,38 @@ fails at startup with a clear error rather than at request time.
 ### Vault layout
 
 The `path_prefix` is the Vault location under which per-owner / per-repo
-secrets live. Two forms are supported:
+secrets live. Two prefix forms are supported:
 
-- **Mount-only** (recommended): `path_prefix: ci`. Secrets live at
-  `ci/<owner>/[<repo>/]<name>`. Use this when the mount is dedicated to CI
-  secrets — easier per-mount ACL policies, cleaner separation.
-- **Mount + sub-path** (legacy): `path_prefix: kv/woodpecker`. Secrets live at
-  `kv/woodpecker/<owner>/[<repo>/]<name>`. Use this when sharing a mount with
-  non-CI data.
+- **Mount-only** (recommended): `path_prefix: ci`. Entries live at
+  `ci/<owner>` and `ci/<owner>/<repo>`. Use this when the mount is dedicated
+  to CI secrets — easier per-mount ACL policies, cleaner separation.
+- **Mount + sub-path**: `path_prefix: kv/woodpecker`. Entries live at
+  `kv/woodpecker/<owner>` and `kv/woodpecker/<owner>/<repo>`. Use this when
+  sharing a mount with non-CI data.
 
-Each non-directory entry under the repo path becomes one secret returned to
-Woodpecker:
+**Data model — fields per entry:**
 
+For each owner/repo pair secretctl reads **two KV entries**:
+
+- `<prefix>/<owner>`         — org-level (shared across all repos under owner)
+- `<prefix>/<owner>/<repo>`  — repo-level
+
+Each entry holds related secrets as **fields**. Field names = Woodpecker
+secret names. Field values = secret values (raw strings, not JSON-wrapped).
+
+Example: for repo `acme/web` with `path_prefix: ci`, create:
+
+```bash
+vault kv put ci/acme        shared_token=org-token   org_db=org-db-pw
+vault kv put ci/acme/web    db_password=repo-db      api_token=repo-tok
 ```
-ci/acme/web/db_password
-ci/acme/web/api_token
-```
 
-For the example above secretctl returns `db_password` and `api_token` to any
-pipeline running in repo `acme/web`. If the repo path is empty or does not
-exist, secretctl responds with `204 No Content` and Woodpecker falls back to
-its own resolution chain.
+This makes four secrets available to Woodpecker pipelines in `acme/web`:
+`shared_token`, `org_db`, `db_password`, `api_token`. On name collision
+between the two levels, the **repo entry wins**.
 
-Org-level secrets at `<prefix>/<owner>/<name>` are merged with repo-level
-ones; repo-level wins on name collisions.
+If neither entry exists, secretctl responds with `204 No Content` and
+Woodpecker falls back to its own resolution chain.
 
 ### Woodpecker server registration
 
