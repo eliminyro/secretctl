@@ -22,7 +22,8 @@ woodpecker:
   enabled: true
   server_url: https://woodpecker.example.com
   vault_provider: myvault       # must match a name in providers[]
-  path_prefix: kv/woodpecker    # default
+  path_prefix: ci               # mount-only form (recommended)
+  # path_prefix: kv/woodpecker  # legacy mount + sub-path form (still supported)
 ```
 
 If `woodpecker.enabled: true` is set but `server_url` or `vault_provider` is
@@ -31,19 +32,31 @@ fails at startup with a clear error rather than at request time.
 
 ### Vault layout
 
-Secrets are looked up under `<path_prefix>/<owner>/<repo>/<key>` in the named
-Vault KV v2 mount. Each non-directory entry under the repo path becomes one
-secret returned to Woodpecker:
+The `path_prefix` is the Vault location under which per-owner / per-repo
+secrets live. Two forms are supported:
+
+- **Mount-only** (recommended): `path_prefix: ci`. Secrets live at
+  `ci/<owner>/[<repo>/]<name>`. Use this when the mount is dedicated to CI
+  secrets — easier per-mount ACL policies, cleaner separation.
+- **Mount + sub-path** (legacy): `path_prefix: kv/woodpecker`. Secrets live at
+  `kv/woodpecker/<owner>/[<repo>/]<name>`. Use this when sharing a mount with
+  non-CI data.
+
+Each non-directory entry under the repo path becomes one secret returned to
+Woodpecker:
 
 ```
-kv/woodpecker/acme/web/db_password
-kv/woodpecker/acme/web/api_token
+ci/acme/web/db_password
+ci/acme/web/api_token
 ```
 
 For the example above secretctl returns `db_password` and `api_token` to any
 pipeline running in repo `acme/web`. If the repo path is empty or does not
 exist, secretctl responds with `204 No Content` and Woodpecker falls back to
 its own resolution chain.
+
+Org-level secrets at `<prefix>/<owner>/<name>` are merged with repo-level
+ones; repo-level wins on name collisions.
 
 ### Woodpecker server registration
 

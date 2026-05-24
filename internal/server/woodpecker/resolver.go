@@ -11,12 +11,19 @@ import (
 // Resolver fetches secrets for a Woodpecker pipeline from a configured provider.
 type Resolver struct {
 	provider provider.Provider
-	prefix   string // e.g. "kv/woodpecker"
+	prefix   string // e.g. "ci" (mount-only) or "kv/woodpecker" (mount + sub-path)
 }
 
-// NewResolver constructs a resolver. prefix must be "<mount>/<path>" (Vault
-// style) — internally converted to "<mount>@<path>" before being handed to
-// the provider, matching Vault's parsePath convention.
+// NewResolver constructs a resolver. prefix is the Vault location under which
+// per-owner / per-repo secrets live. Two forms are supported:
+//
+//   - "<mount>"             — secrets live at <mount>/<owner>/[<repo>/]<name>
+//     (recommended when the mount is dedicated to CI secrets)
+//   - "<mount>/<sub-path>"  — secrets live at <mount>/<sub-path>/<owner>/[<repo>/]<name>
+//     (use when sharing a mount with non-CI data)
+//
+// Internally converted to "<mount>@[<sub-path>/]" before being handed to the
+// provider, matching Vault's parsePath convention.
 func NewResolver(p provider.Provider, prefix string) *Resolver {
 	return &Resolver{provider: p, prefix: strings.TrimRight(prefix, "/")}
 }
@@ -35,9 +42,16 @@ func (r *Resolver) Resolve(ctx context.Context, owner, repo string) ([]Secret, e
 		return nil, fmt.Errorf("woodpecker resolver: owner and repo required")
 	}
 
+	// Split the configured prefix into mount + optional sub-path. With a
+	// mount-only prefix ("ci"), sub is "" and the base becomes "ci@";
+	// with "kv/woodpecker", base becomes "kv@woodpecker/".
 	mount, sub, _ := strings.Cut(r.prefix, "/")
-	orgBase := mount + "@" + strings.Join([]string{sub, owner}, "/") + "/"
-	repoBase := mount + "@" + strings.Join([]string{sub, owner, repo}, "/") + "/"
+	base := mount + "@"
+	if sub != "" {
+		base += sub + "/"
+	}
+	orgBase := base + owner + "/"
+	repoBase := base + owner + "/" + repo + "/"
 
 	// Merge into a map keyed by secret name so repo overrides org cleanly.
 	merged := map[string]Secret{}
