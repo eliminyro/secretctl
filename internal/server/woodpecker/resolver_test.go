@@ -248,3 +248,58 @@ func TestResolver_MissingArgs(t *testing.T) {
 		t.Error("expected error for empty repo")
 	}
 }
+
+// Mount-only prefix is the recommended form when the Vault mount is dedicated
+// to CI secrets. Path scheme becomes <mount>/<owner>/[<repo>/]<name> with no
+// intermediate sub-directory.
+func TestResolver_MountOnlyPrefix_RepoAndOrg(t *testing.T) {
+	fp := pathDispatch("myvault",
+		map[string]listResult{
+			"ci@acme/":     {entries: []provider.ListEntry{{Name: "shared_token"}}},
+			"ci@acme/web/": {entries: []provider.ListEntry{{Name: "db_password"}}},
+		},
+		map[string]string{
+			"ci@acme/shared_token":    "org-shared",
+			"ci@acme/web/db_password": "repo-db",
+		},
+	)
+
+	r := NewResolver(fp, "ci")
+	got, err := r.Resolve(context.Background(), "acme", "web")
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want 2 secrets, got %d: %+v", len(got), got)
+	}
+	byName := map[string]string{}
+	for _, s := range got {
+		byName[s.Name] = s.Value
+	}
+	if byName["shared_token"] != "org-shared" {
+		t.Errorf("shared_token: %q", byName["shared_token"])
+	}
+	if byName["db_password"] != "repo-db" {
+		t.Errorf("db_password: %q", byName["db_password"])
+	}
+}
+
+func TestResolver_MountOnlyPrefix_TrailingSlashStripped(t *testing.T) {
+	// "ci/" should normalise to "ci" — same path layout as plain "ci".
+	fp := pathDispatch("myvault",
+		map[string]listResult{
+			"ci@acme/web/": {entries: []provider.ListEntry{{Name: "token"}}},
+		},
+		map[string]string{
+			"ci@acme/web/token": "v",
+		},
+	)
+	r := NewResolver(fp, "ci/")
+	got, err := r.Resolve(context.Background(), "acme", "web")
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(got) != 1 || got[0].Value != "v" {
+		t.Errorf("unexpected: %+v", got)
+	}
+}
