@@ -40,52 +40,52 @@ func (f *fakeProvider) Revoke(_ context.Context, _ string) error {
 	return provider.ErrNotSupported
 }
 func (f *fakeProvider) CacheKey(req provider.FetchRequest) string {
-	return f.name + ":" + req.Path
+	return f.name + ":" + req.Path + ":" + req.Field
 }
 
-// pathDispatch builds a fakeProvider whose List() and Fetch() route by path.
-// listsByPath maps each listed path to either a slice of entries or an error
-// (used to simulate 404s). fetchValues maps fetch paths to values; unknown
-// paths return a not-found error.
-func pathDispatch(name string, listsByPath map[string]listResult, fetchValues map[string]string) *fakeProvider {
+// fieldDispatch builds a fakeProvider whose List() returns the field names
+// at a given entry path (mimicking Vault provider's listFields behavior for
+// leaf paths) and Fetch(Path, Field) returns the value for that specific
+// field. This matches the fields-per-entry data model the Woodpecker
+// resolver expects.
+//
+// entryFields maps each entry path (no trailing slash) to {field: value}.
+func fieldDispatch(name string, entryFields map[string]map[string]string) *fakeProvider {
 	return &fakeProvider{
 		name: name,
 		listFn: func(_ context.Context, path string) ([]provider.ListEntry, error) {
-			r, ok := listsByPath[path]
+			fields, ok := entryFields[path]
 			if !ok {
 				return nil, fmt.Errorf("listing %s: status 404: not found", path)
 			}
-			return r.entries, r.err
+			entries := make([]provider.ListEntry, 0, len(fields))
+			for k := range fields {
+				entries = append(entries, provider.ListEntry{Name: k})
+			}
+			return entries, nil
 		},
 		fetchFn: func(_ context.Context, req provider.FetchRequest) (*provider.Secret, error) {
-			v, ok := fetchValues[req.Path]
+			fields, ok := entryFields[req.Path]
 			if !ok {
-				return nil, fmt.Errorf("fetch %s: status 404: not found", req.Path)
+				return nil, fmt.Errorf("reading %s: status 404: not found", req.Path)
 			}
-			return &provider.Secret{Name: req.Path, Value: v}, nil
+			v, ok := fields[req.Field]
+			if !ok {
+				return nil, fmt.Errorf("field %q not found at %s", req.Field, req.Path)
+			}
+			return &provider.Secret{Name: req.Path + ":" + req.Field, Value: v}, nil
 		},
 	}
 }
 
-type listResult struct {
-	entries []provider.ListEntry
-	err     error
-}
-
 func TestResolver_RepoLevelOnly(t *testing.T) {
-	// Only repo-level path has entries; org-level 404s.
-	fp := pathDispatch("myvault",
-		map[string]listResult{
-			"kv@woodpecker/acme/web/": {entries: []provider.ListEntry{
-				{Name: "db_password"}, {Name: "api_token"},
-			}},
-			// org-level not in map -> simulated 404
+	// Only repo entry has fields; org entry 404s.
+	fp := fieldDispatch("myvault", map[string]map[string]string{
+		"kv@woodpecker/acme/web": {
+			"db_password": "repo-db",
+			"api_token":   "repo-tok",
 		},
-		map[string]string{
-			"kv@woodpecker/acme/web/db_password": "repo-db",
-			"kv@woodpecker/acme/web/api_token":   "repo-tok",
-		},
-	)
+	})
 
 	r := NewResolver(fp, "kv/woodpecker")
 	got, err := r.Resolve(context.Background(), "acme", "web")
@@ -119,19 +119,12 @@ func TestResolver_RepoLevelOnly(t *testing.T) {
 }
 
 func TestResolver_OrgLevelOnly(t *testing.T) {
-	// Only org-level has entries; repo-level 404s. The "web/" entry is a
-	// directory (a repo under the org) and must be skipped.
-	fp := pathDispatch("myvault",
-		map[string]listResult{
-			"kv@woodpecker/acme/": {entries: []provider.ListEntry{
-				{Name: "shared_token"},
-				{Name: "web/", IsDir: true},
-			}},
+	// Only org entry has fields; repo entry 404s.
+	fp := fieldDispatch("myvault", map[string]map[string]string{
+		"kv@woodpecker/acme": {
+			"shared_token": "org-shared",
 		},
-		map[string]string{
-			"kv@woodpecker/acme/shared_token": "org-shared",
-		},
-	)
+	})
 
 	r := NewResolver(fp, "kv/woodpecker")
 	got, err := r.Resolve(context.Background(), "acme", "web")
@@ -144,17 +137,11 @@ func TestResolver_OrgLevelOnly(t *testing.T) {
 }
 
 func TestResolver_RepoOverridesOrg(t *testing.T) {
-	// Same name in both; repo value must win.
-	fp := pathDispatch("myvault",
-		map[string]listResult{
-			"kv@woodpecker/acme/":     {entries: []provider.ListEntry{{Name: "db_password"}}},
-			"kv@woodpecker/acme/web/": {entries: []provider.ListEntry{{Name: "db_password"}}},
-		},
-		map[string]string{
-			"kv@woodpecker/acme/db_password":     "org-value",
-			"kv@woodpecker/acme/web/db_password": "repo-value",
-		},
-	)
+	// Same field name in both entries; repo value must win.
+	fp := fieldDispatch("myvault", map[string]map[string]string{
+		"kv@woodpecker/acme":     {"db_password": "org-value"},
+		"kv@woodpecker/acme/web": {"db_password": "repo-value"},
+	})
 
 	r := NewResolver(fp, "kv/woodpecker")
 	got, err := r.Resolve(context.Background(), "acme", "web")
@@ -170,17 +157,11 @@ func TestResolver_RepoOverridesOrg(t *testing.T) {
 }
 
 func TestResolver_OrgAndRepoUnion(t *testing.T) {
-	// Distinct names at each level; merged set is the union.
-	fp := pathDispatch("myvault",
-		map[string]listResult{
-			"kv@woodpecker/acme/":     {entries: []provider.ListEntry{{Name: "shared_token"}}},
-			"kv@woodpecker/acme/web/": {entries: []provider.ListEntry{{Name: "db_password"}}},
-		},
-		map[string]string{
-			"kv@woodpecker/acme/shared_token":    "org-shared",
-			"kv@woodpecker/acme/web/db_password": "repo-db",
-		},
-	)
+	// Distinct field names at each level; merged set is the union.
+	fp := fieldDispatch("myvault", map[string]map[string]string{
+		"kv@woodpecker/acme":     {"shared_token": "org-shared"},
+		"kv@woodpecker/acme/web": {"db_password": "repo-db"},
+	})
 
 	r := NewResolver(fp, "kv/woodpecker")
 	got, err := r.Resolve(context.Background(), "acme", "web")
@@ -194,7 +175,7 @@ func TestResolver_OrgAndRepoUnion(t *testing.T) {
 
 func TestResolver_NoSecrets(t *testing.T) {
 	// Both levels 404 → nil, nil.
-	fp := pathDispatch("myvault", nil, nil)
+	fp := fieldDispatch("myvault", nil)
 	r := NewResolver(fp, "kv/woodpecker")
 	got, err := r.Resolve(context.Background(), "acme", "web")
 	if err != nil {
@@ -206,12 +187,12 @@ func TestResolver_NoSecrets(t *testing.T) {
 }
 
 func TestResolver_SkipsDirs(t *testing.T) {
-	var fetchedPaths []string
+	// Defense in depth: if the provider somehow returns IsDir entries at a
+	// leaf path, skip them rather than try to fetch.
 	fp := &fakeProvider{
 		name: "myvault",
 		listFn: func(_ context.Context, path string) ([]provider.ListEntry, error) {
-			// org-level: empty; repo-level: real_secret + a stray subdir entry.
-			if path == "kv@woodpecker/acme/" {
+			if path == "kv@woodpecker/acme" {
 				return nil, fmt.Errorf("listing %s: status 404: not found", path)
 			}
 			return []provider.ListEntry{
@@ -220,8 +201,10 @@ func TestResolver_SkipsDirs(t *testing.T) {
 			}, nil
 		},
 		fetchFn: func(_ context.Context, req provider.FetchRequest) (*provider.Secret, error) {
-			fetchedPaths = append(fetchedPaths, req.Path)
-			return &provider.Secret{Name: req.Path, Value: "x"}, nil
+			if req.Field == "real_secret" {
+				return &provider.Secret{Name: req.Path + ":" + req.Field, Value: "x"}, nil
+			}
+			return nil, fmt.Errorf("field %q not found at %s", req.Field, req.Path)
 		},
 	}
 
@@ -232,9 +215,6 @@ func TestResolver_SkipsDirs(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Name != "real_secret" {
 		t.Errorf("unexpected secrets: %+v", got)
-	}
-	if len(fetchedPaths) != 1 {
-		t.Errorf("expected 1 fetch (dirs skipped), got %d: %v", len(fetchedPaths), fetchedPaths)
 	}
 }
 
@@ -250,19 +230,13 @@ func TestResolver_MissingArgs(t *testing.T) {
 }
 
 // Mount-only prefix is the recommended form when the Vault mount is dedicated
-// to CI secrets. Path scheme becomes <mount>/<owner>/[<repo>/]<name> with no
-// intermediate sub-directory.
+// to CI secrets. Path scheme becomes <mount>/<owner>[/<repo>] (each a leaf
+// entry whose fields = secret names).
 func TestResolver_MountOnlyPrefix_RepoAndOrg(t *testing.T) {
-	fp := pathDispatch("myvault",
-		map[string]listResult{
-			"ci@acme/":     {entries: []provider.ListEntry{{Name: "shared_token"}}},
-			"ci@acme/web/": {entries: []provider.ListEntry{{Name: "db_password"}}},
-		},
-		map[string]string{
-			"ci@acme/shared_token":    "org-shared",
-			"ci@acme/web/db_password": "repo-db",
-		},
-	)
+	fp := fieldDispatch("myvault", map[string]map[string]string{
+		"ci@acme":     {"shared_token": "org-shared"},
+		"ci@acme/web": {"db_password": "repo-db"},
+	})
 
 	r := NewResolver(fp, "ci")
 	got, err := r.Resolve(context.Background(), "acme", "web")
@@ -286,14 +260,9 @@ func TestResolver_MountOnlyPrefix_RepoAndOrg(t *testing.T) {
 
 func TestResolver_MountOnlyPrefix_TrailingSlashStripped(t *testing.T) {
 	// "ci/" should normalise to "ci" — same path layout as plain "ci".
-	fp := pathDispatch("myvault",
-		map[string]listResult{
-			"ci@acme/web/": {entries: []provider.ListEntry{{Name: "token"}}},
-		},
-		map[string]string{
-			"ci@acme/web/token": "v",
-		},
-	)
+	fp := fieldDispatch("myvault", map[string]map[string]string{
+		"ci@acme/web": {"token": "v"},
+	})
 	r := NewResolver(fp, "ci/")
 	got, err := r.Resolve(context.Background(), "acme", "web")
 	if err != nil {

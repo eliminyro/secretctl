@@ -132,15 +132,16 @@ func TestWoodpeckerHandler_Success(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Resolver lists org-level (acme/) and repo-level (acme/web/) and merges.
+	// Resolver lists org-level (acme) and repo-level (acme/web) — both as
+	// LEAF paths (no trailing slash). Each entry's fields = secret names.
 	// Org returns 404 here; repo returns the two test secrets.
 	fp := &wpFakeProvider{
 		name: "myvault",
 		listFn: func(_ context.Context, path string) ([]provider.ListEntry, error) {
 			switch path {
-			case "kv@woodpecker/acme/":
+			case "kv@woodpecker/acme":
 				return nil, fmt.Errorf("listing %s: status 404: not found", path)
-			case "kv@woodpecker/acme/web/":
+			case "kv@woodpecker/acme/web":
 				return []provider.ListEntry{
 					{Name: "db_password"},
 					{Name: "api_token"},
@@ -151,7 +152,10 @@ func TestWoodpeckerHandler_Success(t *testing.T) {
 			}
 		},
 		fetchFn: func(_ context.Context, req provider.FetchRequest) (*provider.Secret, error) {
-			return &provider.Secret{Name: req.Path, Value: "v-" + req.Path}, nil
+			return &provider.Secret{
+				Name:  req.Path + ":" + req.Field,
+				Value: "v-" + req.Field,
+			}, nil
 		},
 	}
 
