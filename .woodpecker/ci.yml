@@ -39,7 +39,8 @@ services:
 
 steps:
   - name: test
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       CGO_ENABLED: "1"
       SECRETCTL_TEST_DSN: "postgres://secretctl:test@postgres:5432/secretctl_test?sslmode=disable"
@@ -47,18 +48,20 @@ steps:
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
     commands:
-      - until pg_isready -h postgres -U secretctl; do sleep 1; done
+      - ci wait --pg postgres/secretctl
       - go test -v ./...
 
   - name: fmt
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     commands:
       - gofmt -w .
       - git diff --exit-code HEAD
     depends_on: []
 
   - name: lint
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       CGO_ENABLED: "1"
     volumes:
@@ -70,7 +73,8 @@ steps:
     depends_on: []
 
   - name: smoke
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       CGO_ENABLED: "1"
       VAULT_ADDR: http://vault:8200
@@ -80,14 +84,15 @@ steps:
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
     commands:
-      - until curl -sf -o /dev/null http://vault:8200/v1/sys/health; do sleep 1; done
+      - ci wait --http http://vault:8200/v1/sys/health
       - curl -sf -X POST -H "X-Vault-Token:root" -d '{"data":{"api_key":"expected-12345"}}' http://vault:8200/v1/secret/data/test
       - go install .
       - export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run 'TestExecVaultSmoke|TestVaultWriteRoundtrip|TestVaultDeleteSoftRecoverable'
     depends_on: []
 
   - name: k8s-smoke
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       CGO_ENABLED: "1"
       SECRETCTL_E2E: "1"
@@ -97,20 +102,20 @@ steps:
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
       - /tmp/secretctl-ci/k3s:/kube
     commands:
-      - 'for i in $(seq 1 60); do [ -s /kube/kubeconfig ] && break; sleep 2; done; [ -s /kube/kubeconfig ] || { echo "k3s never produced kubeconfig (timed out after 120s)"; exit 1; }'
+      - ci wait --cmd '[ -s /kube/kubeconfig ]' --retries 60 --interval 2 --timeout 180
       - 'cp /kube/kubeconfig /tmp/kubeconfig'
       - 'sed -i "s|https://127.0.0.1:6443|https://k3s:6443|g" /tmp/kubeconfig'
       - 'sed -i "/certificate-authority-data:/d" /tmp/kubeconfig'
       - 'sed -i "s|server: https://k3s:6443|server: https://k3s:6443\n    insecure-skip-tls-verify: true|" /tmp/kubeconfig'
       - 'grep -q "insecure-skip-tls-verify: true" /tmp/kubeconfig || { echo "kubeconfig rewrite failed"; cat /tmp/kubeconfig; exit 1; }'
-      - 'which kubectl || (curl -sLo /usr/local/bin/kubectl https://dl.k8s.io/release/v1.31.5/bin/linux/amd64/kubectl && chmod +x /usr/local/bin/kubectl)'
-      - 'for i in $(seq 1 60); do kubectl get nodes 2>/dev/null && break; sleep 2; done; kubectl get nodes || { echo "k3s api never became ready (timed out after 120s)"; exit 1; }'
+      - ci wait --cmd 'kubectl get nodes' --retries 60 --interval 2 --timeout 180
       - 'go install .'
       - 'export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestK8sWriteRoundtrip'
     depends_on: []
 
   - name: gh-smoke
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       CGO_ENABLED: "1"
       SECRETCTL_GH_E2E: "1"
@@ -126,7 +131,8 @@ steps:
     depends_on: []
 
   - name: aws-smoke
-    image: ghcr.io/eliminyro/go-ci:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       CGO_ENABLED: "1"
       SECRETCTL_AWS_E2E: "1"
@@ -138,18 +144,19 @@ steps:
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
     commands:
-      - 'for i in $(seq 1 60); do curl -sf http://localstack:4566/_localstack/health >/dev/null 2>&1 && break; sleep 2; done; curl -sf http://localstack:4566/_localstack/health >/dev/null || { echo "localstack never became ready (timed out after 120s)"; exit 1; }'
+      - ci wait --http http://localstack:4566/_localstack/health --retries 60 --interval 2 --timeout 180
       - 'go install .'
       - 'export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestAWSWriteRoundtrip'
     depends_on: []
 
   - name: auto-merge
-    image: curlimages/curl
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     environment:
       GH_TOKEN:
         from_secret: gh_repo_token
     commands:
-      - 'curl -sf -X PUT -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$CI_REPO/pulls/$CI_COMMIT_PULL_REQUEST/merge" -d "{\"merge_method\":\"squash\"}"'
+      - ci auto-merge
     depends_on:
       - test
       - fmt
@@ -162,16 +169,15 @@ steps:
       - event: pull_request
 
   - name: build-and-push
-    image: docker:27
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       GHCR_TOKEN:
         from_secret: ghcr_token
     commands:
-      - echo "$GHCR_TOKEN" | docker login ghcr.io -u eliminyro --password-stdin
-      - docker buildx create --name ci-builder --driver docker-container --use 2>/dev/null || true
-      - docker buildx build --builder ci-builder --cache-from type=registry,ref=ghcr.io/eliminyro/secretctl:latest --cache-to type=inline --build-arg BUILD_COMMIT=${CI_COMMIT_SHA:-unknown} --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -t ghcr.io/eliminyro/secretctl:latest --push .
+      - ci build-push --image ghcr.io/eliminyro/secretctl:latest
     depends_on:
       - test
       - fmt
