@@ -102,13 +102,13 @@ steps:
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
       - /tmp/secretctl-ci/k3s:/kube
     commands:
-      - ci wait --cmd '[ -s /kube/kubeconfig ]' --retries 60 --interval 2 --timeout 180
+      - ci wait --cmd '[ -s /kube/kubeconfig ]' --retries 60 --interval 2s --timeout 180s
       - 'cp /kube/kubeconfig /tmp/kubeconfig'
       - 'sed -i "s|https://127.0.0.1:6443|https://k3s:6443|g" /tmp/kubeconfig'
       - 'sed -i "/certificate-authority-data:/d" /tmp/kubeconfig'
       - 'sed -i "s|server: https://k3s:6443|server: https://k3s:6443\n    insecure-skip-tls-verify: true|" /tmp/kubeconfig'
       - 'grep -q "insecure-skip-tls-verify: true" /tmp/kubeconfig || { echo "kubeconfig rewrite failed"; cat /tmp/kubeconfig; exit 1; }'
-      - ci wait --cmd 'kubectl get nodes' --retries 60 --interval 2 --timeout 180
+      - ci wait --cmd 'kubectl get nodes' --retries 60 --interval 2s --timeout 180s
       - 'go install .'
       - 'export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestK8sWriteRoundtrip'
     depends_on: []
@@ -144,7 +144,7 @@ steps:
       - /tmp/secretctl-ci/go-cache:/root/.cache/go-build
       - /tmp/secretctl-ci/go-mod:/go/pkg/mod
     commands:
-      - ci wait --http http://localstack:4566/_localstack/health --retries 60 --interval 2 --timeout 180
+      - ci wait --http http://localstack:4566/_localstack/health --retries 60 --interval 2s --timeout 180s
       - 'go install .'
       - 'export PATH=/go/bin:$PATH && go test -v ./test/e2e/... -run TestAWSWriteRoundtrip'
     depends_on: []
