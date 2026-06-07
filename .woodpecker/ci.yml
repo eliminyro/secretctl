@@ -184,23 +184,21 @@ steps:
       - lint
       - smoke
     when:
-      - event: push
+      - event: [push, manual]
 
-  # Deploy is now ansible-managed (see ~/mystuff/ansible — postgres+mtls+
-  # config.yaml mount, network=secretctl, secretctl-db dep). The CI step only
-  # warms the image cache on the host so a subsequent `ansible-playbook -l ovh
-  # -t secretctl --extra-vars 'secretctl_recreate=True'` is one pull short.
-  # Container layout / env / volumes are NOT touched here.
+  # Deploy via the homelab `secretctl` stack (config.yaml render, postgres+mTLS
+  # dep, networks, volumes — config verified byte-identical to the prior ansible
+  # source). `ci deploy` triggers homelab's deploy pipeline scoped to this stack
+  # and blocks on the verdict; the homelab stack now owns the full container.
   - name: deploy
-    image: appleboy/drone-ssh
-    settings:
-      host: 57.129.120.160
-      username: eliminyro
-      key:
-        from_secret: ssh_key
-      script:
-        - docker pull ghcr.io/eliminyro/secretctl:latest
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    environment:
+      WOODPECKER_TOKEN:
+        from_secret: woodpecker_api_key
+    commands:
+      - ci deploy --stack secretctl
     depends_on:
       - build-and-push
     when:
-      - event: push
+      - event: [push, manual]
