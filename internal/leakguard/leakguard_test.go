@@ -46,10 +46,21 @@ func TestDefaultGuardBlocksPython(t *testing.T) {
 	}
 }
 
-func TestDefaultGuardBlocksPython3(t *testing.T) {
+func TestDefaultGuardAllowsPythonScript(t *testing.T) {
+	// A script-file invocation is allowed; only inline `-c` code is blocked.
 	g := DefaultGuard()
-	if err := g.Check("python3 script.py"); err == nil {
-		t.Error("python3 should be blocked")
+	if err := g.Check("python3 /tmp/list.py arg"); err != nil {
+		t.Errorf("python3 <script> should be allowed: %v", err)
+	}
+	if err := g.Check(".venv/bin/python /tmp/list.py"); err != nil {
+		t.Errorf("path-prefixed python <script> should be allowed: %v", err)
+	}
+}
+
+func TestDefaultGuardBlocksPython3InlineC(t *testing.T) {
+	g := DefaultGuard()
+	if err := g.Check("python3 -O -c 'print(1)'"); err == nil {
+		t.Error("python3 -c (with a preceding flag) should be blocked")
 	}
 }
 
@@ -152,21 +163,79 @@ func TestCustomBlockList(t *testing.T) {
 	}
 }
 
-func TestAllDefaultAllowedPass(t *testing.T) {
+func TestRepresentativeAllowed(t *testing.T) {
 	g := DefaultGuard()
-	for _, prefix := range DefaultAllowedPrefixes {
-		if err := g.Check(prefix + " arg1 arg2"); err != nil {
-			t.Errorf("allowed command %q should pass: %v", prefix, err)
+	allowed := []string{
+		"curl -H x https://y",
+		"kubectl create secret generic s --from-literal=k=v",
+		"docker run --rm img",
+		"aws secretsmanager get-secret-value --secret-id s",
+		"git -c x=y status",
+		"python /tmp/script.py",
+		"node /tmp/app.js",
+	}
+	for _, c := range allowed {
+		if err := g.Check(c); err != nil {
+			t.Errorf("expected allowed: %q: %v", c, err)
 		}
 	}
 }
 
-func TestAllDefaultBlockedFail(t *testing.T) {
+func TestRepresentativeBlocked(t *testing.T) {
 	g := DefaultGuard()
-	for _, prefix := range DefaultBlockedPrefixes {
-		if err := g.Check(prefix + " arg1"); err == nil {
-			t.Errorf("blocked command %q should fail", prefix)
+	blocked := []string{
+		"echo secret",
+		"printf '%s' secret",
+		"cat /run/secret",
+		"tee /tmp/x",
+		"printenv",
+		"base64 /run/secret",
+		"python -c 'print(1)'",
+		"node -e 'x'",
+		"bash -c 'echo x'",
+		"eval x",
+		"my-custom-tool --secret v", // unknown → default-deny
+	}
+	for _, c := range blocked {
+		if err := g.Check(c); err == nil {
+			t.Errorf("expected blocked: %q", c)
 		}
+	}
+}
+
+func TestWrapperUnwrapClosesBypass(t *testing.T) {
+	g := DefaultGuard()
+	// Leaky command nested in an allowlisted wrapper must still be blocked.
+	blocked := []string{
+		"docker exec c echo hi",
+		"docker exec -it -e A=b c cat /run/secret",
+		"podman exec c echo hi",
+		"kubectl exec pod -- cat /x",
+		"sudo docker exec c echo hi",
+		"docker exec c sh -c 'echo hi'",
+	}
+	for _, c := range blocked {
+		if err := g.Check(c); err == nil {
+			t.Errorf("wrapper bypass should be blocked: %q", c)
+		}
+	}
+	// A real consumer nested in a wrapper is still allowed.
+	allowed := []string{
+		"docker exec c psql -c 'select 1'",
+		"timeout 5 curl -H x https://y",
+		"nohup curl https://y",
+	}
+	for _, c := range allowed {
+		if err := g.Check(c); err != nil {
+			t.Errorf("wrapped consumer should be allowed: %q: %v", c, err)
+		}
+	}
+}
+
+func TestSSHDeniedAsOpaque(t *testing.T) {
+	g := DefaultGuard()
+	if err := g.Check("ssh host echo secret"); err == nil {
+		t.Error("ssh runs an opaque remote command and must be denied")
 	}
 }
 
