@@ -82,5 +82,5 @@ is published and no service is deployed.
 
 - [x] 10.1 Update the README to describe a client, not a hub
 - [x] 10.2 Remove `remote.*` from the laptop config file — done; backup at `~/.config/secretctl/config.yaml.pre-strip.bak`. The file is now `providers:` only, and was verified loading correctly *before* the edit too, since legacy sections are ignored.
-- [ ] 10.3 Update the relevant memory docs to reflect the reduced surface
-- [ ] 10.4 Note that the hostname is now free, unblocking the replacement service's cutover
+- [x] 10.3 Update the relevant memory docs — `provider-architecture` rewritten (it described the 7-method interface, Writer, stores and cache, all now gone); `architecture-pivot` status updated
+- [x] 10.4 Hostname is now free — the store layer and `remote.*` are gone, so `/wp` is its only remaining consumer; recorded in memory
