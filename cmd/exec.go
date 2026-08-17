@@ -17,12 +17,14 @@ var execUnsafe bool
 var execCmd = &cobra.Command{
 	Use:   "exec -- <command>",
 	Short: "Execute a command with secret templates resolved",
-	Long: `Resolves {{vault:...}}, {{gcp:...}}, and {{secret:...}} templates in the
-command, checks the leak guard, and executes via sh -c.
+	Long: `Resolves provider templates in the command, checks the leak guard, and
+executes via sh -c. Values are fetched at run time and live only in process
+memory.
 
 Examples:
-  secretctl exec -- curl -H 'Bearer {{vault:ansible@common:api_key}}' https://api.com
-  secretctl exec -- psql 'postgres://user:{{secret:db_pass}}@localhost/mydb'`,
+  secretctl exec -- curl -H 'Bearer {{vault:mount@path:api_key}}' https://api.com
+  secretctl exec -- psql 'postgres://user:{{vault:mount@db:password}}@localhost/mydb'
+  secretctl exec -- deploy.sh {{gcp:project/secret-name}}`,
 	Args:                  cobra.MinimumNArgs(1),
 	DisableFlagsInUseLine: true,
 	RunE:                  runExec,
