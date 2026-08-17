@@ -13,9 +13,11 @@ import (
 var treeCmd = &cobra.Command{
 	Use:   "tree [path]",
 	Short: "Recursively list secrets from a provider",
-	Long: `Walks the provider's hierarchy starting from the optional path
-prefix. Unlike 'list' (which queries the local store), 'tree' queries
-the upstream provider's namespace directly.`,
+	Long: `Walks the provider's namespace starting from the optional path prefix,
+querying the provider directly. Prints names only, never values.
+
+  secretctl tree --provider vault 'mount@'
+  secretctl tree --provider vault --depth 1 'mount@path'`,
 	Args:          cobra.MaximumNArgs(1),
 	RunE:          runTree,
 	SilenceErrors: true,

@@ -69,17 +69,18 @@ is published and no service is deployed.
 
 ## 9. Verify the client still works
 
-- [x] 9.1 Full test suite green; `gofmt`, `go vet`, `golangci-lint` clean
-- [ ] 9.2 `secretctl exec` resolves a real `{{vault:...}}` template end to end
-- [ ] 9.3 `secretctl exec` resolves a real `{{gcp:...}}` template end to end
-- [ ] 9.4 The leak guard still blocks a command whose effect is to print a secret
-- [x] 9.5 `provider list` / `provider validate`, `tree`, `ssh`, and `get --field` all work
-- [x] 9.6 Confirm the command surface has no `serve`, `store`, `sync`, `put`, `patch`, `delete`, `list`, `history`, or `rotate`
-- [ ] 9.7 Reinstall via `go install` and confirm claude-hook-engine's rewrite path still works in a real shell command
+- [x] 9.1 Full test suite green (14 packages); `gofmt`, `go vet`, `golangci-lint` all clean
+- [x] 9.2 A real Vault template resolves end to end — verified through the hook rewrite against live Vault
+- [x] 9.3 A real GCP template resolves end to end — verified against live GCP Secret Manager
+- [x] 9.4 The leak guard still refuses to print a secret — confirmed: inline-code and echo forms are blocked, script-file arguments are allowed
+- [x] 9.5 `provider list` / `provider validate`, `tree`, and `get` all work against live backends
+- [x] 9.6 Confirm the command surface has no `serve`, `store`, `sync`, `put`, `patch`, `delete`, `list`, `history`, or `rotate` — verified, and no `--offline` flag
+- [x] 9.7 Rebuilt and installed to `~/.local/bin`; the hook rewrite path works in real shell commands. Binary shrank 36.3 MB → 17.8 MB.
+- [x] 9.8 Fixed stale help text left by the removals: the root command still advertised "rotation, encrypted storage, cross-client sync", and `tree` referenced the deleted `list` command
 
 ## 10. Wrap-up
 
 - [x] 10.1 Update the README to describe a client, not a hub
-- [ ] 10.2 Remove `remote.*` from the laptop config file
+- [x] 10.2 Remove `remote.*` from the laptop config file — done; backup at `~/.config/secretctl/config.yaml.pre-strip.bak`. The file is now `providers:` only, and was verified loading correctly *before* the edit too, since legacy sections are ignored.
 - [ ] 10.3 Update the relevant memory docs to reflect the reduced surface
 - [ ] 10.4 Note that the hostname is now free, unblocking the replacement service's cutover

@@ -19,7 +19,7 @@ var Version = "dev"
 var rootCmd = &cobra.Command{
 	Use:     "secretctl",
 	Short:   "Secret lifecycle management",
-	Long:    "Unified secret rotation, encrypted storage, cross-client sync, and runtime injection.",
+	Long:    "Resolve secret references and run commands with the values injected.",
 	Version: Version,
 }
 
