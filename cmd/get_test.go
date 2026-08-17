@@ -8,221 +8,137 @@ import (
 	"testing"
 
 	"github.com/eliminyro/secretctl/internal/provider"
-	"github.com/eliminyro/secretctl/internal/store"
 )
 
-// fetchingStub is a Provider that returns a stubbed Fetch response.
-// Used by --field tests to assert get hits the provider rather than Meta.
+// fetchingStub returns a canned value and records the request it was given.
 type fetchingStub struct {
 	stubReader
+	got     provider.FetchRequest
 	fetchFn func(provider.FetchRequest) (*provider.Secret, error)
 }
 
 func (f *fetchingStub) Fetch(_ context.Context, req provider.FetchRequest) (*provider.Secret, error) {
+	f.got = req
 	if f.fetchFn != nil {
 		return f.fetchFn(req)
 	}
-	return nil, nil
+	return &provider.Secret{Value: "stub-value"}, nil
 }
 
 func newFetchingStub(t *testing.T, name string, fn func(provider.FetchRequest) (*provider.Secret, error)) *fetchingStub {
 	t.Helper()
 	stub := &fetchingStub{stubReader: stubReader{name: name}, fetchFn: fn}
-	reg := provider.NewRegistry()
-	if err := reg.Register(stub); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-	old := testProviderRegistry
-	testProviderRegistry = reg
-	t.Cleanup(func() { testProviderRegistry = old })
+	registerStub(t, stub)
 	return stub
 }
 
-func TestGetCmd_Registration(t *testing.T) {
-	found := false
-	for _, c := range rootCmd.Commands() {
-		if c.Use == "get <name>" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatal("get command not registered on root")
-	}
-}
-
-func TestGetCmd_RequiresArg(t *testing.T) {
-	cmd := rootCmd
-	cmd.SetArgs([]string{"get"})
-	err := cmd.Execute()
-	if err == nil {
-		t.Fatal("expected error when no name argument provided")
-	}
-}
-
-func TestGetCmd_TextOutput(t *testing.T) {
-	dir := setupTestConfig(t)
-	seedSecret(t, dir, &store.SecretRecord{
-		Name:     "mysecret",
-		Provider: "test",
-		Path:     "test/path",
-		Value:    []byte("s3cret"),
-		Meta:     map[string]string{},
-	})
-
-	buf := new(bytes.Buffer)
-	cmd := rootCmd
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	cmd.SetArgs([]string{"get", "mysecret"})
-	err := cmd.Execute()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	out := buf.String()
-	if !strings.Contains(out, "s3cret") {
-		t.Fatalf("expected secret value in output, got: %s", out)
-	}
-}
-
-func TestGetCmd_JSONOutput(t *testing.T) {
-	dir := setupTestConfig(t)
-	seedSecret(t, dir, &store.SecretRecord{
-		Name:     "mysecret",
-		Provider: "test",
-		Path:     "test/path",
-		Value:    []byte("s3cret"),
-		Meta:     map[string]string{},
-	})
-
-	buf := new(bytes.Buffer)
-	cmd := rootCmd
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	cmd.SetArgs([]string{"get", "--format", "json", "mysecret"})
-	err := cmd.Execute()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	var result map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
-		t.Fatalf("expected valid JSON output, got error: %v\noutput: %s", err, buf.String())
-	}
-	if result["name"] != "mysecret" {
-		t.Fatalf("expected name=mysecret, got: %v", result["name"])
-	}
-}
-
-func TestGetCmd_NotFound(t *testing.T) {
-	setupTestConfig(t)
-
-	cmd := rootCmd
-	cmd.SetArgs([]string{"get", "nonexistent"})
-	buf := new(bytes.Buffer)
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	err := cmd.Execute()
-	if err == nil {
-		t.Fatal("expected error for nonexistent secret")
-	}
-}
-
-func TestGetCmd_Flags(t *testing.T) {
-	cmd := getCmd
-	if cmd.Flags().Lookup("field") == nil {
-		t.Fatal("--field flag not registered")
-	}
-	if cmd.Flags().Lookup("format") == nil {
-		t.Fatal("--format flag not registered")
-	}
-}
-
-func TestGetCmd_Help(t *testing.T) {
-	buf := new(bytes.Buffer)
-	cmd := rootCmd
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	cmd.SetArgs([]string{"get", "--help"})
-	_ = cmd.Execute()
-
-	out := buf.String()
-	if !strings.Contains(out, "Retrieves a secret") {
-		t.Fatalf("expected help text, got: %s", out)
-	}
-}
-
-func TestGetCmd_FieldHitsProvider(t *testing.T) {
-	dir := setupTestConfig(t)
-	seedSecret(t, dir, &store.SecretRecord{
-		Name:     "rt",
-		Provider: "stub",
-		Path:     "rt-secret",
-		Value:    []byte(`{"k1":"v1"}`),
-	})
-	stub := newFetchingStub(t, "stub", func(req provider.FetchRequest) (*provider.Secret, error) {
-		if req.Path != "rt-secret" || req.Field != "k1" {
-			t.Errorf("Fetch called with unexpected req: %+v", req)
-		}
-		return &provider.Secret{Value: "live-v1"}, nil
-	})
-	_ = stub
-	resetGetFlags(t)
-
-	buf := new(bytes.Buffer)
-	rootCmd.SetArgs([]string{"get", "rt", "--field", "k1"})
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("get failed: %v\noutput: %s", err, buf.String())
-	}
-	if !strings.Contains(buf.String(), "live-v1") {
-		t.Fatalf("expected live-v1 (from provider Fetch), got: %s", buf.String())
-	}
-}
-
-func TestGetCmd_FieldLocalFallback(t *testing.T) {
-	dir := setupTestConfig(t)
-	seedSecret(t, dir, &store.SecretRecord{
-		Name:     "rt-local",
-		Provider: "stub",
-		Path:     "rt-local-path",
-		Value:    []byte("placeholder"), // sqlite schema requires NOT NULL value
-		Meta:     map[string]string{"owner": "alice"},
-	})
-	_ = newFetchingStub(t, "stub", func(provider.FetchRequest) (*provider.Secret, error) {
-		t.Error("Fetch should NOT be called when --local is set")
-		return nil, nil
-	})
-	resetGetFlags(t)
-
-	buf := new(bytes.Buffer)
-	rootCmd.SetArgs([]string{"get", "rt-local", "--field", "owner", "--local"})
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	if err := rootCmd.Execute(); err != nil {
-		t.Fatalf("get --local failed: %v\noutput: %s", err, buf.String())
-	}
-	if !strings.Contains(buf.String(), "alice") {
-		t.Fatalf("expected alice (from Meta), got: %s", buf.String())
-	}
-}
-
-// resetGetFlags resets the package-level get flags between table-driven tests.
-// Cobra preserves flag state (and the persistent --help flag's Changed bit)
-// across SetArgs invocations on a shared rootCmd.
-func resetGetFlags(t *testing.T) {
+// runGetCmd invokes get with args, returning stdout and any error.
+func runGetCmd(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-	reset := func() {
-		getField = ""
-		getFormat = "text"
-		getLocal = false
-		if f := getCmd.Flags().Lookup("help"); f != nil {
-			_ = f.Value.Set("false")
-			f.Changed = false
+	old := getFormat
+	t.Cleanup(func() { getFormat = old })
+
+	var out bytes.Buffer
+	getCmd.SetOut(&out)
+	getCmd.SetErr(&out)
+	t.Cleanup(func() { getCmd.SetOut(nil); getCmd.SetErr(nil) })
+
+	err := runGet(getCmd, args)
+	return out.String(), err
+}
+
+func TestGetCmd_Registration(t *testing.T) {
+	for _, c := range rootCmd.Commands() {
+		if strings.HasPrefix(c.Use, "get ") {
+			return
 		}
 	}
-	reset()
-	t.Cleanup(reset)
+	t.Fatal("get command not registered on root")
+}
+
+func TestGet_ResolvesVaultRef(t *testing.T) {
+	stub := newFetchingStub(t, "vault", func(provider.FetchRequest) (*provider.Secret, error) {
+		return &provider.Secret{Value: "hunter2"}, nil
+	})
+	getFormat = "text"
+
+	out, err := runGetCmd(t, "vault:ansible@common:api_key")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.TrimSpace(out) != "hunter2" {
+		t.Errorf("output = %q, want hunter2", strings.TrimSpace(out))
+	}
+	if stub.got.Path != "ansible@common" || stub.got.Field != "api_key" {
+		t.Errorf("provider got path=%q field=%q, want ansible@common / api_key", stub.got.Path, stub.got.Field)
+	}
+}
+
+func TestGet_ResolvesGCPRef(t *testing.T) {
+	stub := newFetchingStub(t, "gcp", func(provider.FetchRequest) (*provider.Secret, error) {
+		return &provider.Secret{Value: "gcp-value"}, nil
+	})
+	getFormat = "text"
+
+	out, err := runGetCmd(t, "gcp:my-project/my-secret")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.TrimSpace(out) != "gcp-value" {
+		t.Errorf("output = %q, want gcp-value", strings.TrimSpace(out))
+	}
+	if stub.got.Project != "my-project" {
+		t.Errorf("provider got project=%q, want my-project", stub.got.Project)
+	}
+}
+
+func TestGet_JSONFormat(t *testing.T) {
+	newFetchingStub(t, "vault", func(provider.FetchRequest) (*provider.Secret, error) {
+		return &provider.Secret{Value: "hunter2"}, nil
+	})
+	getFormat = "json"
+
+	out, err := runGetCmd(t, "vault:ansible@common:api_key")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("output is not JSON: %v (%s)", err, out)
+	}
+	if got["value"] != "hunter2" || got["ref"] != "vault:ansible@common:api_key" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestGet_RejectsMalformedRef(t *testing.T) {
+	newFetchingStub(t, "vault", nil)
+	getFormat = "text"
+
+	for _, ref := range []string{"", "not-a-ref", "::::"} {
+		if _, err := runGetCmd(t, ref); err == nil {
+			t.Errorf("ref %q: expected an error", ref)
+		}
+	}
+}
+
+func TestGet_PropagatesProviderError(t *testing.T) {
+	newFetchingStub(t, "vault", func(provider.FetchRequest) (*provider.Secret, error) {
+		return nil, context.DeadlineExceeded
+	})
+	getFormat = "text"
+
+	if _, err := runGetCmd(t, "vault:ansible@common:api_key"); err == nil {
+		t.Fatal("expected the provider error to surface")
+	}
+}
+
+// The store is gone; get must never reach for one.
+func TestGet_HasNoLocalFlag(t *testing.T) {
+	if getCmd.Flags().Lookup("local") != nil {
+		t.Error("get still exposes --local; the local store no longer exists")
+	}
+	if getCmd.Flags().Lookup("field") != nil {
+		t.Error("get still exposes --field; the field is part of the ref now")
+	}
 }

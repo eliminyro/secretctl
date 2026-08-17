@@ -2,60 +2,48 @@ package cmd
 
 import (
 	"context"
-	"path/filepath"
+	"strings"
 	"testing"
 
-	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
-	"github.com/eliminyro/secretctl/internal/store"
-	"github.com/eliminyro/secretctl/internal/store/sqlitestore"
 	"github.com/eliminyro/secretctl/internal/template"
 )
 
-func TestResolveRefSecretHit(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "store.db")
-	st, err := sqlitestore.New(dbPath, "")
-	if err != nil {
-		t.Fatalf("store: %v", err)
-	}
-	_, err = st.Put(context.Background(), &store.SecretRecord{Name: "foo", Value: []byte("bar")}, 0)
-	if err != nil {
-		t.Fatalf("put: %v", err)
-	}
-	_ = st.Close()
-
-	cfg := config.Defaults()
-	cfg.Store.LocalPath = dbPath
-	// No Crypto.KeyFile — matches "" passphrase used above.
-
-	reg := provider.NewRegistry()
-	got, err := resolveRefWithConfig(context.Background(), reg, cfg,
+// {{secret:...}} read from the local store, which no longer exists. It must
+// fail with an error that points at the provider syntax instead.
+func TestResolveRefSecretIsUnsupported(t *testing.T) {
+	_, err := resolveRef(context.Background(), provider.NewRegistry(),
 		template.Ref{Type: template.RefSecret, Name: "foo"})
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
+	if err == nil {
+		t.Fatal("expected {{secret:...}} to be rejected")
 	}
-	if got != "bar" {
-		t.Fatalf("got %q, want bar", got)
+	if !strings.Contains(err.Error(), "vault:") {
+		t.Errorf("error should point at the provider syntax, got: %v", err)
 	}
 }
 
-func TestResolveRefSecretMiss(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "store.db")
-	st, err := sqlitestore.New(dbPath, "")
-	if err != nil {
-		t.Fatalf("store: %v", err)
-	}
-	_ = st.Close()
-
-	cfg := config.Defaults()
-	cfg.Store.LocalPath = dbPath
-
-	reg := provider.NewRegistry()
-	_, err = resolveRefWithConfig(context.Background(), reg, cfg,
-		template.Ref{Type: template.RefSecret, Name: "nothing"})
+func TestResolveRefUnknownType(t *testing.T) {
+	_, err := resolveRef(context.Background(), provider.NewRegistry(),
+		template.Ref{Type: "nonsense"})
 	if err == nil {
-		t.Fatal("expected error on miss")
+		t.Fatal("expected an error for an unknown ref type")
+	}
+}
+
+func TestResolveRefUnconfiguredProvider(t *testing.T) {
+	reg := provider.NewRegistry() // empty: no vault, no gcp
+
+	for _, tc := range []struct {
+		name string
+		ref  template.Ref
+	}{
+		{name: "vault", ref: template.Ref{Type: template.RefVault, Mount: "m", Path: "p", Field: "f"}},
+		{name: "gcp", ref: template.Ref{Type: template.RefGCP, Project: "proj", Secret: "s"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := resolveRef(context.Background(), reg, tc.ref); err == nil {
+				t.Errorf("expected an error when the %s provider is not configured", tc.name)
+			}
+		})
 	}
 }

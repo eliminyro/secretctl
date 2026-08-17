@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/eliminyro/secretctl/internal/cache"
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/provider/aws"
@@ -16,32 +15,25 @@ import (
 	"github.com/eliminyro/secretctl/internal/provider/vault"
 )
 
+// testProviderRegistry lets tests inject a registry instead of building one
+// from config. nil in normal operation.
+var testProviderRegistry *provider.Registry
+
+// loadConfig loads the application configuration once.
+func loadConfig() (config.Config, error) {
+	return config.Load(cfgFile)
+}
+
 // loadProvidersFromConfig instantiates all configured providers from an already-loaded config.
 func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	reg := provider.NewRegistry()
 
-	var cc cache.Cache
-	if cfg.Cache.Enabled && cfg.Store.LocalPath != "" {
-		if err := os.MkdirAll(filepath.Dir(cfg.Store.LocalPath), 0o700); err == nil {
-			c, cErr := cache.NewSQLite(cfg.Store.LocalPath, cachePassphrase(cfg))
-			if cErr == nil {
-				cc = c
-			}
-			// Swallow cache open errors — cache is best-effort.
-		}
-	}
-
+	// Providers are used bare: no cache wrapper, so every read reaches the
+	// provider and a rotated secret is never masked by a stale copy.
 	for _, ref := range cfg.Providers {
 		p, pErr := buildProvider(ref)
 		if pErr != nil {
 			return nil, fmt.Errorf("provider %q: %w", ref.Name, pErr)
-		}
-		if cc != nil {
-			ttl := cfg.Cache.DefaultTTL
-			if override, ok := cfg.Cache.ProviderTTL[ref.Name]; ok {
-				ttl = override
-			}
-			p = provider.WrapWithCache(p, cc, ttl, provider.StaleWarnFunc(emitStaleWarning))
 		}
 		if err := reg.Register(p); err != nil {
 			return nil, fmt.Errorf("registering provider %q: %w", ref.Name, err)
@@ -49,22 +41,6 @@ func loadProvidersFromConfig(cfg config.Config) (*provider.Registry, error) {
 	}
 
 	return reg, nil
-}
-
-// cachePassphrase returns the passphrase used to encrypt cache entries.
-// Reads from cfg.Crypto.KeyFile using the same convention as
-// loadLocalStoreFromConfig. Returns "" if no key file is configured or
-// unreadable — cache entries then store unencrypted, matching openStore
-// behavior when the key file is absent.
-func cachePassphrase(cfg config.Config) string {
-	if cfg.Crypto.KeyFile == "" {
-		return ""
-	}
-	data, err := os.ReadFile(cfg.Crypto.KeyFile)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
 }
 
 // loadProviders is a convenience wrapper that loads config and returns the provider registry.

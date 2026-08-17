@@ -4,26 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
 	"github.com/eliminyro/secretctl/internal/template"
 )
 
-// resolveRef is the legacy entry point that loads config on each call.
-// Kept for backward compatibility.
+// resolveRef fetches the value for a parsed template ref. Every ref routes
+// through a provider — there is no local store to read from.
 func resolveRef(ctx context.Context, reg *provider.Registry, ref template.Ref) (string, error) {
-	cfg, err := loadConfig()
-	if err != nil {
-		return "", fmt.Errorf("resolver: loading config: %w", err)
-	}
-	return resolveRefWithConfig(ctx, reg, cfg, ref)
-}
-
-// resolveRefWithConfig fetches the value for a parsed template ref using
-// the supplied config. Vault and GCP route through the registry; RefSecret
-// reads from the local store directly (no cache — store is the source of
-// truth for named secrets).
-func resolveRefWithConfig(ctx context.Context, reg *provider.Registry, cfg config.Config, ref template.Ref) (string, error) {
 	switch ref.Type {
 	case template.RefVault:
 		p, ok := reg.Get("vault")
@@ -53,16 +40,9 @@ func resolveRefWithConfig(ctx context.Context, reg *provider.Registry, cfg confi
 		return secret.Value, nil
 
 	case template.RefSecret:
-		st, err := loadLocalStoreFromConfig(cfg)
-		if err != nil {
-			return "", fmt.Errorf("opening store for {{secret:%s}}: %w", ref.Name, err)
-		}
-		defer func() { _ = st.Close() }()
-		rec, err := st.Get(ctx, ref.Name)
-		if err != nil {
-			return "", fmt.Errorf("resolving {{secret:%s}}: %w", ref.Name, err)
-		}
-		return string(rec.Value), nil
+		return "", fmt.Errorf(
+			"{{secret:%s}} is no longer supported: there is no local store. "+
+				"Reference the provider directly, e.g. {{vault:mount@path:field}}", ref.Name)
 
 	default:
 		return "", fmt.Errorf("unsupported template type %q", ref.Type)

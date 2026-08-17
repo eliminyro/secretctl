@@ -1,94 +1,83 @@
 # secretctl
 
-## Woodpecker Secret Extension
+A command-line client that resolves secret references and runs commands with the values injected.
+No daemon, no database, no local copies of your secrets.
 
-secretctl can act as an external secret source for [Woodpecker CI](https://woodpecker-ci.org/).
-When enabled, `POST /wp` implements the
-[Woodpecker Secret Extension protocol](https://woodpecker-ci.org/docs/usage/extensions/secret-extension):
-secretctl looks up secrets in a configured Vault provider using the path
-convention `<prefix>/<owner>/<repo>/<key>` and returns matching values to the
-Woodpecker server.
+## What it does
 
-### Config
+Write a reference inline in any command and secretctl substitutes the value at run time:
+
+```bash
+secretctl exec -- curl -H 'Authorization: Bearer {{vault:mount@path:field}}' https://api.example
+secretctl exec -- psql "postgres://user:{{vault:mount@db:password}}@localhost/mydb"
+```
+
+The value is fetched when the command runs, lives only in process memory, and is never written to
+disk. Reads always reach the provider — nothing is cached, so a rotated secret takes effect
+immediately and a provider outage is an error rather than a silently stale value.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `exec -- <cmd>` | Resolve templates in `<cmd>` and run it |
+| `get <ref>` | Fetch and print one value |
+| `tree [path]` | Recursively list what a provider holds |
+| `provider list` / `provider validate` | Show configured providers, check reachability |
+| `ssh --key <ref>` | SSH using an ephemeral key from a provider |
+
+`get` and `exec` accept the same reference syntax; `get` takes it without the braces:
+
+```bash
+secretctl get vault:mount@path:field
+secretctl get gcp:project/secret-name
+```
+
+Prefer `exec` when feeding a secret to a command — it keeps the value out of your shell history and
+terminal scrollback.
+
+## Reference syntax
+
+| Form | Meaning |
+|---|---|
+| `{{vault:mount@path:field}}` | One field of a Vault KV v2 secret |
+| `{{vault:mount@path}}` | All fields, as JSON |
+| `{{gcp:project/secret}}` | GCP Secret Manager, latest version |
+| `{{gcp:project/secret:version}}` | GCP Secret Manager, specific version |
+
+## Configuration
+
+`~/.config/secretctl/config.yaml`, and it is only a provider list:
 
 ```yaml
 providers:
-  - name: myvault
+  - name: vault
     type: vault
     config:
       addr: https://vault.example.com
-
-woodpecker:
-  enabled: true
-  server_url: https://woodpecker.example.com
-  vault_provider: myvault       # must match a name in providers[]
-  path_prefix: ci               # mount-only form (recommended)
-  # path_prefix: kv/woodpecker  # legacy mount + sub-path form (still supported)
+      # token may also come from VAULT_TOKEN or ~/.vault-token
+  - name: gcp
+    type: gcp
 ```
 
-If `woodpecker.enabled: true` is set but `server_url` or `vault_provider` is
-missing — or `vault_provider` does not match a registered provider — secretctl
-fails at startup with a clear error rather than at request time.
+Supported provider types: `vault`, `gcp`, `aws`, `github`, `gitlab`, `k8s`, `generic`. All are
+read-only — secretctl cannot write, patch, or delete provider state, so the credentials it uses can
+be scoped read-only.
 
-### Vault layout
+Sections from older versions (`server`, `store`, `cache`, `remote`, …) are ignored rather than
+rejected, so an existing config file keeps working untouched.
 
-The `path_prefix` is the Vault location under which per-owner / per-repo
-secrets live. Two prefix forms are supported:
+## Leak guard
 
-- **Mount-only** (recommended): `path_prefix: ci`. Entries live at
-  `ci/<owner>` and `ci/<owner>/<repo>`. Use this when the mount is dedicated
-  to CI secrets — easier per-mount ACL policies, cleaner separation.
-- **Mount + sub-path**: `path_prefix: kv/woodpecker`. Entries live at
-  `kv/woodpecker/<owner>` and `kv/woodpecker/<owner>/<repo>`. Use this when
-  sharing a mount with non-CI data.
+Commands whose only effect would be to print a resolved secret are refused. This is deliberate:
+resolving a secret so it can be echoed defeats the point of resolving it at run time. Feed secrets
+to programs that consume them, not to your terminal.
 
-**Data model — fields per entry:**
-
-For each owner/repo pair secretctl reads **two KV entries**:
-
-- `<prefix>/<owner>`         — org-level (shared across all repos under owner)
-- `<prefix>/<owner>/<repo>`  — repo-level
-
-Each entry holds related secrets as **fields**. Field names = Woodpecker
-secret names. Field values = secret values (raw strings, not JSON-wrapped).
-
-Example: for repo `acme/web` with `path_prefix: ci`, create:
+## Install
 
 ```bash
-vault kv put ci/acme        shared_token=org-token   org_db=org-db-pw
-vault kv put ci/acme/web    db_password=repo-db      api_token=repo-tok
+go install github.com/eliminyro/secretctl@latest
 ```
 
-This makes four secrets available to Woodpecker pipelines in `acme/web`:
-`shared_token`, `org_db`, `db_password`, `api_token`. On name collision
-between the two levels, the **repo entry wins**.
-
-If neither entry exists, secretctl responds with `204 No Content` and
-Woodpecker falls back to its own resolution chain.
-
-### Woodpecker server registration
-
-Register secretctl as the global secret-extension endpoint on the Woodpecker
-server:
-
-```
-WOODPECKER_SECRET_EXTENSION_ENDPOINT=https://secretctl.eliminyro.me/wp
-```
-
-Requests are authenticated via
-[RFC 9421 HTTP Message Signatures](https://datatracker.ietf.org/doc/html/rfc9421)
-(ed25519, signed components `@request-target` + `content-digest`, key id
-`woodpecker-ci-extensions`). secretctl fetches Woodpecker's public key from
-`GET <server_url>/api/signature/public-key` on first use and caches it for the
-process lifetime. The `/wp` endpoint is mounted at the router root with only
-the signature middleware in front of it — bearer-token / OIDC auth does
-**not** apply.
-
-### Security caveat
-
-External-extension secrets are **not** log-masked by Woodpecker the way native
-repo secrets are. Native secrets show up as `***` in pipeline logs; values
-served via the secret-extension API do not get the same treatment. Treat any
-value served via `/wp` as potentially log-exposable inside pipeline output —
-prefer short-lived tokens, scoped credentials, and Vault leases over
-long-lived static secrets where possible.
+Builds with `CGO_ENABLED=0`; the binary is statically linked and has no database or system library
+dependencies.

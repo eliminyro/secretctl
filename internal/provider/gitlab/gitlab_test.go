@@ -239,22 +239,6 @@ func TestListEmptyGroupPath(t *testing.T) {
 	}
 }
 
-func TestRotateNotImplemented(t *testing.T) {
-	p := New("token", "")
-	_, err := p.Rotate(context.Background(), "project/VAR")
-	if err == nil {
-		t.Error("expected not-implemented error for Rotate")
-	}
-}
-
-func TestRevokeNotImplemented(t *testing.T) {
-	p := New("token", "")
-	err := p.Revoke(context.Background(), "project/VAR")
-	if err == nil {
-		t.Error("expected not-implemented error for Revoke")
-	}
-}
-
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("not json"))

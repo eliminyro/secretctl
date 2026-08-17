@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
 )
 
@@ -26,8 +25,7 @@ func TestExecVaultSmoke(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	home := writeTestConfig(t, vaultAddr, vaultToken)
-	t.Setenv("HOME", home)
+	t.Setenv("HOME", writeTestConfig(t, vaultAddr, vaultToken))
 
 	cmd := exec.Command("secretctl", "exec", "--",
 		"curl", "-sf", "-H", "X-T: {{vault:secret@test:api_key}}", srv.URL)
@@ -40,37 +38,31 @@ func TestExecVaultSmoke(t *testing.T) {
 	}
 }
 
-func TestExecVaultCacheStaleFallback(t *testing.T) {
+// An unreachable provider must abort before the command runs. Substituting a
+// previously-read value would hand the command a credential that may already
+// have been revoked, so there is deliberately no fallback path.
+func TestExecFailsClosedWhenProviderUnreachable(t *testing.T) {
 	if os.Getenv("SECRETCTL_E2E") != "1" {
-		t.Skip()
-	}
-	if os.Getenv("VAULT_STOPPED") == "" {
-		t.Skip("second-pass test; requires VAULT_STOPPED=1")
+		t.Skip("SECRETCTL_E2E not set")
 	}
 
-	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("X-T")
+	var reached bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached = true
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
-	home := os.Getenv("SECRETCTL_TEST_HOME")
-	if home == "" {
-		t.Fatal("SECRETCTL_TEST_HOME must be set to the HOME used by the first-pass test")
-	}
-	t.Setenv("HOME", home)
+	// Port 1 refuses connections: the provider cannot be reached at all.
+	t.Setenv("HOME", writeTestConfig(t, "http://127.0.0.1:1", "irrelevant"))
 
 	cmd := exec.Command("secretctl", "exec", "--",
 		"curl", "-sf", "-H", "X-T: {{vault:secret@test:api_key}}", srv.URL)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("exec failed: %v\nout: %s", err, out)
+	if err == nil {
+		t.Fatalf("expected exec to fail with an unreachable provider; out: %s", out)
 	}
-	if got != "expected-12345" {
-		t.Fatalf("stale fallback resolved header = %q, want expected-12345", got)
-	}
-	if !strings.Contains(string(out), "stale cached value") {
-		t.Fatalf("expected stale warning on stderr, got: %s", out)
+	if reached {
+		t.Error("the command ran despite resolution failing")
 	}
 }

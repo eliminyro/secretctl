@@ -157,18 +157,6 @@ func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry,
 	return entries, nil
 }
 
-func (p *Provider) Rotate(ctx context.Context, path string) (*provider.Secret, error) {
-	return nil, fmt.Errorf("gitlab: Rotate not implemented")
-}
-
-func (p *Provider) Revoke(ctx context.Context, path string) error {
-	return fmt.Errorf("gitlab: Revoke not implemented")
-}
-
-func (p *Provider) CacheKey(req provider.FetchRequest) string {
-	return req.Path + ":" + req.Field
-}
-
 // --- helpers ---
 
 func (p *Provider) doGet(ctx context.Context, url string) ([]byte, error) {

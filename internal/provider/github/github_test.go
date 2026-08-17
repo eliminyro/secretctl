@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -274,22 +273,6 @@ func TestListEmptyPath(t *testing.T) {
 	}
 }
 
-func TestRotateNotImplemented(t *testing.T) {
-	p := New("token", "owner")
-	_, err := p.Rotate(context.Background(), "repo/SECRET")
-	if err == nil {
-		t.Error("expected not-implemented error for Rotate")
-	}
-}
-
-func TestRevokeNotImplemented(t *testing.T) {
-	p := New("token", "owner")
-	err := p.Revoke(context.Background(), "repo/SECRET")
-	if err == nil {
-		t.Error("expected not-implemented error for Revoke")
-	}
-}
-
 func TestFetchBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("not json"))
@@ -382,132 +365,4 @@ func (t *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	parsed, _ := http.NewRequest("GET", t.base, nil)
 	req.URL.Host = parsed.URL.Host
 	return http.DefaultTransport.RoundTrip(req)
-}
-
-func TestPut_HappyPath(t *testing.T) {
-	srv := fakeGitHub(t)
-	defer srv.Close()
-
-	p := newTestProvider(srv.URL, "test-token", "myorg")
-	sec, err := p.Put(context.Background(), provider.PutRequest{
-		Path:  "myrepo/NEW_SECRET",
-		Value: []byte("hunter2"),
-	})
-	if err != nil {
-		t.Fatalf("Put: %v", err)
-	}
-	if sec == nil || sec.Name != "myrepo/NEW_SECRET" {
-		t.Fatalf("Put result = %+v, want Name=myrepo/NEW_SECRET", sec)
-	}
-}
-
-func TestPut_RejectsPayload(t *testing.T) {
-	srv := fakeGitHub(t)
-	defer srv.Close()
-
-	p := newTestProvider(srv.URL, "test-token", "myorg")
-	_, err := p.Put(context.Background(), provider.PutRequest{
-		Path:    "myrepo/NEW_SECRET",
-		Payload: map[string]string{"k": "v"},
-	})
-	if err == nil {
-		t.Fatal("expected error when Payload is set for GitHub (opaque-only)")
-	}
-}
-
-func TestPut_RequiresValue(t *testing.T) {
-	srv := fakeGitHub(t)
-	defer srv.Close()
-
-	p := newTestProvider(srv.URL, "test-token", "myorg")
-	_, err := p.Put(context.Background(), provider.PutRequest{Path: "myrepo/NEW_SECRET"})
-	if err == nil {
-		t.Fatal("expected error when Value is empty")
-	}
-}
-
-func TestPut_AuthFailure(t *testing.T) {
-	srv := fakeGitHub(t)
-	defer srv.Close()
-
-	p := newTestProvider(srv.URL, "test-token", "myorg")
-	_, err := p.Put(context.Background(), provider.PutRequest{
-		Path:  "myrepo/FORBIDDEN",
-		Value: []byte("v"),
-	})
-	if err == nil || !errors.Is(err, provider.ErrAuth) {
-		t.Fatalf("expected ErrAuth, got %v", err)
-	}
-}
-
-func TestPut_InvalidPath(t *testing.T) {
-	p := New("test-token", "myorg")
-	_, err := p.Put(context.Background(), provider.PutRequest{
-		Path:  "no-slash",
-		Value: []byte("v"),
-	})
-	if err == nil {
-		t.Fatal("expected parse error for path without /")
-	}
-}
-
-func TestDelete_HappyPath(t *testing.T) {
-	srv := fakeGitHub(t)
-	defer srv.Close()
-
-	p := newTestProvider(srv.URL, "test-token", "myorg")
-	if err := p.Delete(context.Background(), provider.DeleteRequest{
-		Path: "myrepo/NEW_SECRET",
-	}); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-}
-
-func TestDelete_AuthFailure(t *testing.T) {
-	srv := fakeGitHub(t)
-	defer srv.Close()
-
-	p := newTestProvider(srv.URL, "test-token", "myorg")
-	err := p.Delete(context.Background(), provider.DeleteRequest{
-		Path: "myrepo/FORBIDDEN",
-	})
-	if err == nil || !errors.Is(err, provider.ErrAuth) {
-		t.Fatalf("expected ErrAuth, got %v", err)
-	}
-}
-
-func TestPatch_ReturnsErrNotSupported(t *testing.T) {
-	p := New("test-token", "myorg")
-	val := "v"
-	_, err := p.Patch(context.Background(), provider.PatchRequest{
-		Path:    "myrepo/n",
-		Updates: map[string]*string{"k": &val},
-	})
-	if err == nil || !errors.Is(err, provider.ErrNotSupported) {
-		t.Fatalf("expected ErrNotSupported, got %v", err)
-	}
-}
-
-func TestSupports(t *testing.T) {
-	p := New("test-token", "myorg")
-	tests := []struct {
-		verb string
-		want bool
-	}{
-		{"put", true},
-		{"patch", false},
-		{"delete", true},
-		{"rotate", false},
-		{"", false},
-	}
-	for _, tc := range tests {
-		got := p.Supports(tc.verb)
-		if got != tc.want {
-			t.Errorf("Supports(%q) = %v, want %v", tc.verb, got, tc.want)
-		}
-	}
-}
-
-func TestGitHubImplementsWriter(t *testing.T) {
-	var _ provider.Writer = (*Provider)(nil) // compile-time check
 }

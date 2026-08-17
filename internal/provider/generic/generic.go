@@ -68,15 +68,3 @@ func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provi
 func (p *Provider) List(_ context.Context, _ string) ([]provider.ListEntry, error) {
 	return nil, fmt.Errorf("generic: List not implemented")
 }
-
-func (p *Provider) Rotate(_ context.Context, _ string) (*provider.Secret, error) {
-	return nil, fmt.Errorf("generic: Rotate not implemented")
-}
-
-func (p *Provider) Revoke(_ context.Context, _ string) error {
-	return fmt.Errorf("generic: Revoke not implemented")
-}
-
-func (p *Provider) CacheKey(req provider.FetchRequest) string {
-	return req.Path + ":" + req.Field
-}

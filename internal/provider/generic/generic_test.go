@@ -139,19 +139,3 @@ func TestListNotImplemented(t *testing.T) {
 		t.Error("expected not-implemented error")
 	}
 }
-
-func TestRotateNotImplemented(t *testing.T) {
-	p := New("echo test")
-	_, err := p.Rotate(context.Background(), "path")
-	if err == nil {
-		t.Error("expected not-implemented error")
-	}
-}
-
-func TestRevokeNotImplemented(t *testing.T) {
-	p := New("echo test")
-	err := p.Revoke(context.Background(), "path")
-	if err == nil {
-		t.Error("expected not-implemented error")
-	}
-}
