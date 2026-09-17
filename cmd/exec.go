@@ -12,7 +12,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var execUnsafe bool
+var (
+	execUnsafe bool
+	execRaw    bool
+)
 
 var execCmd = &cobra.Command{
 	Use:   "exec -- <command>",
@@ -33,6 +36,7 @@ Examples:
 func init() {
 	execCmd.Flags().BoolVar(&execUnsafe, "unsafe", false, "bypass leak guard")
 	_ = execCmd.Flags().MarkHidden("unsafe")
+	execCmd.Flags().BoolVar(&execRaw, "raw", false, "take the single argument as a complete shell script, verbatim")
 	rootCmd.AddCommand(execCmd)
 }
 
@@ -46,13 +50,29 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
-func runExec(cmd *cobra.Command, args []string) error {
+// buildCommand assembles the script to run. raw takes the single argument
+// verbatim, which is what keeps heredocs, pipes and operators intact — the
+// caller's shell must not have split or consumed them first.
+func buildCommand(args []string, raw bool) (string, error) {
+	if raw {
+		if len(args) != 1 {
+			return "", fmt.Errorf("--raw takes exactly one argument (the whole script), got %d", len(args))
+		}
+		return args[0], nil
+	}
 	// Re-quote args that lost their shell quoting when parsed by cobra.
 	quoted := make([]string, len(args))
 	for i, a := range args {
 		quoted[i] = shellQuote(a)
 	}
-	command := strings.Join(quoted, " ")
+	return strings.Join(quoted, " "), nil
+}
+
+func runExec(cmd *cobra.Command, args []string) error {
+	command, err := buildCommand(args, execRaw)
+	if err != nil {
+		return err
+	}
 
 	debugf("args: %v", args)
 	debugf("raw command: %s", command)
