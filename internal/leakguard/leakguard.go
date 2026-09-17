@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // DefaultAllowedPatterns are regexes matching commands permitted to consume
@@ -87,11 +89,50 @@ func NoopGuard() *Guard {
 	return &Guard{noop: true}
 }
 
-// Check returns nil if the command is allowed, or an error describing why it's blocked.
+// Check returns nil if every command is allowed, or an error describing the
+// first one that is blocked. A script reaches here whole (exec --raw), so each
+// simple command is judged separately — a leaky one cannot ride along.
 func (g *Guard) Check(command string) error {
 	if g.noop {
 		return nil
 	}
+	for _, c := range splitCommands(command) {
+		if err := g.checkOne(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// splitCommands returns the source text of every simple command in the script,
+// command substitutions included. A script that will not parse falls back to
+// the whole string, which is the stricter reading.
+func splitCommands(command string) []string {
+	f, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return []string{command}
+	}
+
+	var cmds []string
+	syntax.Walk(f, func(node syntax.Node) bool {
+		call, ok := node.(*syntax.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+		start, end := call.Pos().Offset(), call.End().Offset()
+		if start < end && end <= uint(len(command)) {
+			cmds = append(cmds, command[start:end])
+		}
+		return true
+	})
+
+	if len(cmds) == 0 {
+		return []string{command}
+	}
+	return cmds
+}
+
+func (g *Guard) checkOne(command string) error {
 	cmd := unwrap(command)
 	if cmd == "" {
 		return fmt.Errorf("empty command")

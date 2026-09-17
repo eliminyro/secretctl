@@ -262,3 +262,43 @@ func TestExtractCommandEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckJudgesEverySimpleCommand(t *testing.T) {
+	g := DefaultGuard()
+	cases := []struct {
+		name    string
+		command string
+		blocked bool
+	}{
+		{"leaky command riding along after an allowed one", "kubectl get pod && cat /etc/passwd", true},
+		{"leaky command piped from an allowed one", "kubectl get pod -o yaml | tee /tmp/out", true},
+		{"leaky command in a substitution", "curl -H \"$(echo hdr)\" https://api.com", true},
+		{"every part allowed", "kubectl get pod && curl https://api.com", false},
+		{"single allowed command unchanged", "curl -H 'Bearer x' https://api.com", false},
+	}
+
+	for _, tc := range cases {
+		err := g.Check(tc.command)
+		if tc.blocked && err == nil {
+			t.Errorf("%s: expected block, got allow (%q)", tc.name, tc.command)
+		}
+		if !tc.blocked && err != nil {
+			t.Errorf("%s: expected allow, got %v (%q)", tc.name, err, tc.command)
+		}
+	}
+}
+
+func TestCheckAllowsHeredocScript(t *testing.T) {
+	g := DefaultGuard()
+	script := "kubectl apply -n a11s -f - <<'EOF'\nvalue: secret\nEOF"
+	if err := g.Check(script); err != nil {
+		t.Errorf("heredoc fed to kubectl should be allowed: %v", err)
+	}
+}
+
+func TestCheckUnparseableFallsBackToWholeString(t *testing.T) {
+	g := DefaultGuard()
+	if err := g.Check("echo 'unterminated"); err == nil {
+		t.Error("unparseable input should still be judged, and echo is blocked")
+	}
+}
