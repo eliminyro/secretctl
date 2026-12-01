@@ -2,7 +2,7 @@
 
 ### Requirement: Resolve secret templates and execute commands
 
-secretctl SHALL resolve `{{vault:...}}`, `{{gcp:...}}`, and other provider templates embedded in a shell command, then execute that command with the resolved values. Resolved secrets SHALL live only in process memory for the lifetime of the command and SHALL NOT be written to disk.
+secretctl SHALL resolve `{{vault:...}}`, `{{gcp:...}}`, and other provider templates embedded in a shell command, then execute that command with the resolved values. Resolved secrets SHALL live only in process memory for the lifetime of the command and SHALL NOT be written to disk. The one exception is the Vault AppRole client token, cached with file mode 0600 (see the vault-auth capability).
 
 #### Scenario: Template resolved and command run
 - **WHEN** `secretctl exec -- curl -H 'Authorization: Bearer {{vault:mount@path:field}}' https://api.example`
@@ -34,11 +34,11 @@ secretctl SHALL support reading and listing from its configured providers and SH
 
 ### Requirement: Hold no state
 
-secretctl SHALL NOT maintain a local database, a cache, or any other on-disk state, and SHALL NOT synchronise with a remote server. Every provider read SHALL go to the provider.
+secretctl SHALL NOT maintain a local database, a cache, or any other on-disk state, except the Vault AppRole client token cache described in the vault-auth capability, and SHALL NOT synchronise with a remote server. Every provider read SHALL go to the provider.
 
 #### Scenario: No database is created
 - **WHEN** any command runs
-- **THEN** no database or cache file is created in the user's data or config directory
+- **THEN** no database or cache file is created in the user's data or config directory, apart from the AppRole token cache when the vault provider is used
 
 #### Scenario: A rotated secret is visible immediately
 - **WHEN** a secret's value changes at the provider and a command referencing it runs one second later

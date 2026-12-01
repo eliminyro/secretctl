@@ -202,25 +202,25 @@ func TestValidateSuccess(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	if err := p.Validate(context.Background()); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
 }
 
 func TestValidateBadAddress(t *testing.T) {
-	p := New("http://127.0.0.1:1", "token")
+	p := New("http://127.0.0.1:1", fixedToken("token"))
 	err := p.Validate(context.Background())
 	if err == nil {
 		t.Error("expected error for unreachable vault")
 	}
 }
 
-func TestValidateNoToken(t *testing.T) {
+func TestValidateNoAuth(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "")
+	p := New(srv.URL, nil)
 	err := p.Validate(context.Background())
 	if err == nil {
 		t.Error("expected error for empty token")
@@ -228,7 +228,7 @@ func TestValidateNoToken(t *testing.T) {
 }
 
 func TestName(t *testing.T) {
-	p := New("http://localhost", "token")
+	p := New("http://localhost", fixedToken("token"))
 	if p.Name() != "vault" {
 		t.Errorf("expected name=vault, got %s", p.Name())
 	}
@@ -238,7 +238,7 @@ func TestFetchField(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common", Field: "api_key"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -256,7 +256,7 @@ func TestFetchDifferentField(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common", Field: "db_password"})
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -271,7 +271,7 @@ func TestFetchAllFields(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	// Empty field means get all as JSON
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common"})
 	if err != nil {
@@ -292,7 +292,7 @@ func TestFetchNestedPath(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@nested/deep", Field: "key"})
 	if err != nil {
 		t.Fatalf("Fetch nested: %v", err)
@@ -307,7 +307,7 @@ func TestFetchNonexistent(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@nonexistent", Field: "key"})
 	if err == nil {
 		t.Error("expected error for nonexistent path")
@@ -318,7 +318,7 @@ func TestFetchMissingField(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "ansible@common", Field: "nonexistent_field"})
 	if err == nil {
 		t.Error("expected error for missing field")
@@ -329,7 +329,7 @@ func TestFetchInvalidPath(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	// No @ separator
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "nope", Field: "field"})
 	if err == nil {
@@ -341,7 +341,7 @@ func TestListPaths(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	entries, err := p.List(context.Background(), "ansible@")
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -368,7 +368,7 @@ func TestListNestedPaths(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	entries, err := p.List(context.Background(), "ansible@nested/")
 	if err != nil {
 		t.Fatalf("List nested: %v", err)
@@ -383,7 +383,7 @@ func TestListFields(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "test-token")
+	p := New(srv.URL, fixedToken("test-token"))
 	// List fields of a secret (no trailing slash = read and list keys)
 	entries, err := p.List(context.Background(), "ansible@common")
 	if err != nil {
@@ -405,7 +405,7 @@ func TestValidateUnhealthy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	err := p.Validate(context.Background())
 	if err == nil {
 		t.Error("expected error for unhealthy vault (500)")
@@ -425,7 +425,7 @@ func TestFetchNonStringField(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	secret, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "m@p", Field: "nested"})
 	if err != nil {
 		t.Fatalf("Fetch non-string: %v", err)
@@ -442,7 +442,7 @@ func TestFetchBadJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	_, err := p.Fetch(context.Background(), provider.FetchRequest{Path: "m@p", Field: "field"})
 	if err == nil {
 		t.Error("expected error for bad JSON response")
@@ -455,7 +455,7 @@ func TestListBadJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	_, err := p.List(context.Background(), "m@/")
 	if err == nil {
 		t.Error("expected error for bad JSON in list response")
@@ -468,7 +468,7 @@ func TestListFieldsBadJSON(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	_, err := p.List(context.Background(), "m@path")
 	if err == nil {
 		t.Error("expected error for bad JSON in listFields")
@@ -481,7 +481,7 @@ func TestListNon200(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	_, err := p.List(context.Background(), "m@/")
 	if err == nil {
 		t.Error("expected error for 403 on list")
@@ -492,7 +492,7 @@ func TestFetchCancelledContext(t *testing.T) {
 	srv := fakeVault(t)
 	defer srv.Close()
 
-	p := New(srv.URL, "token")
+	p := New(srv.URL, fixedToken("token"))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -567,3 +567,9 @@ func TestParsePath(t *testing.T) {
 		}
 	}
 }
+
+// fixedToken is a test Authenticator that never refreshes.
+type fixedToken string
+
+func (f fixedToken) Token(context.Context) (string, error)           { return string(f), nil }
+func (f fixedToken) Refresh(context.Context, string) (string, error) { return "", nil }

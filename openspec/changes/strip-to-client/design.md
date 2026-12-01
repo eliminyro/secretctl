@@ -15,7 +15,7 @@ Constraints:
 **Goals:**
 
 - A CLI that resolves templates, runs commands, and browses providers. Nothing else.
-- No state: no database, no cache, no sync, no daemon.
+- No state: no database, no cache, no sync, no daemon. The one exception is the Vault AppRole client token, cached at `~/.cache/secretctl/vault-approle-token.json` (0600) so each run does not log in again.
 - Read-only providers.
 - `CGO_ENABLED=0`.
 - Sever the `remote.url` coupling that pins a hostname to this repo.

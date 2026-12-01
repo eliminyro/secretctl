@@ -55,7 +55,7 @@ providers:
     type: vault
     config:
       addr: https://vault.example.com
-      # token may also come from VAULT_TOKEN or ~/.vault-token
+      # authenticates through AppRole, see "Vault tokens"
   - name: gcp
     type: gcp
 ```
@@ -66,6 +66,21 @@ be scoped read-only.
 
 Sections from older versions (`server`, `store`, `cache`, `remote`, …) are ignored rather than
 rejected, so an existing config file keeps working untouched.
+
+### Vault tokens
+
+The vault provider authenticates with AppRole only. The config `token`, `VAULT_TOKEN` and
+`~/.vault-token` are not used.
+
+Credentials come from a JSON file `{"role_id": "...", "secret_id": "..."}`. The path is
+`SECRETCTL_VAULT_APPROLE_FILE`, or `~/.config/secretctl/vault-approle.json` when unset. A missing
+file is an error that names the path; it only matters when a vault template is resolved.
+
+secretctl logs in with `POST /v1/auth/approle/login` and caches the client token in
+`~/.cache/secretctl/vault-approle-token.json` (file mode 0600, directory 0700). The cached token is
+reused until 60 seconds before it expires. If Vault rejects the cached token with 403 "invalid
+token" or "permission denied", secretctl logs in again once per process and retries the read. Other
+errors are returned as they are.
 
 ## Leak guard
 

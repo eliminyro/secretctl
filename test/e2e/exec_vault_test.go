@@ -13,9 +13,8 @@ func TestExecVaultSmoke(t *testing.T) {
 		t.Skip("SECRETCTL_E2E not set")
 	}
 	vaultAddr := os.Getenv("VAULT_ADDR")
-	vaultToken := os.Getenv("VAULT_TOKEN")
-	if vaultAddr == "" || vaultToken == "" {
-		t.Fatal("VAULT_ADDR and VAULT_TOKEN must be set")
+	if vaultAddr == "" || os.Getenv("SECRETCTL_VAULT_APPROLE_FILE") == "" {
+		t.Fatal("VAULT_ADDR and SECRETCTL_VAULT_APPROLE_FILE must be set")
 	}
 
 	var got string
@@ -25,7 +24,7 @@ func TestExecVaultSmoke(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	t.Setenv("HOME", writeTestConfig(t, vaultAddr, vaultToken))
+	t.Setenv("HOME", writeTestConfig(t, vaultAddr))
 
 	cmd := exec.Command("secretctl", "exec", "--",
 		"curl", "-sf", "-H", "X-T: {{vault:secret@test:api_key}}", srv.URL)
@@ -54,7 +53,7 @@ func TestExecFailsClosedWhenProviderUnreachable(t *testing.T) {
 	defer srv.Close()
 
 	// Port 1 refuses connections: the provider cannot be reached at all.
-	t.Setenv("HOME", writeTestConfig(t, "http://127.0.0.1:1", "irrelevant"))
+	t.Setenv("HOME", writeTestConfig(t, "http://127.0.0.1:1"))
 
 	cmd := exec.Command("secretctl", "exec", "--",
 		"curl", "-sf", "-H", "X-T: {{vault:secret@test:api_key}}", srv.URL)
