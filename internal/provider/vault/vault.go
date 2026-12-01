@@ -16,26 +16,35 @@ import (
 // Provider implements provider.Provider for HashiCorp Vault KV v2.
 type Provider struct {
 	addr   string
-	token  string
+	auth   Authenticator
 	client *http.Client
 }
 
-// New creates a Vault provider.
-func New(addr, token string) *Provider {
+// Authenticator supplies the Vault token. Refresh returns a replacement for a
+// token Vault rejected, or "" when there is nothing new to try.
+type Authenticator interface {
+	Token(ctx context.Context) (string, error)
+	Refresh(ctx context.Context, rejected string) (string, error)
+}
+
+// New creates a Vault provider that authenticates through auth.
+func New(addr string, auth Authenticator) *Provider {
 	return &Provider{
-		addr:  strings.TrimRight(addr, "/"),
-		token: token,
+		addr: trimAddr(addr),
+		auth: auth,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
 	}
 }
 
+func trimAddr(addr string) string { return strings.TrimRight(addr, "/") }
+
 func (p *Provider) Name() string { return "vault" }
 
 func (p *Provider) Validate(ctx context.Context) error {
-	if p.token == "" {
-		return fmt.Errorf("vault token is empty")
+	if p.auth == nil {
+		return fmt.Errorf("vault authentication is not configured")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", p.addr+"/v1/sys/health", nil)
@@ -128,25 +137,12 @@ func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry,
 	}
 
 	url := fmt.Sprintf("%s/v1/%s/metadata/%s", p.addr, mount, listPath)
-	req, err := http.NewRequestWithContext(ctx, "LIST", url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
-	}
-	req.Header.Set("X-Vault-Token", p.token)
-
-	resp, err := p.client.Do(req)
+	body, status, err := p.doRequest(ctx, "LIST", url, nil, "")
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", path, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("listing %s: status %d", path, resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
+	if status != 200 {
+		return nil, fmt.Errorf("listing %s: status %d", path, status)
 	}
 
 	var listResp struct {
@@ -199,7 +195,35 @@ func (p *Provider) listFields(ctx context.Context, mount, path string) ([]provid
 // For GET/LIST callers, body may be nil. contentType is sent only when non-empty.
 // Returns (responseBody, statusCode, err). A non-2xx status is NOT treated as
 // an error here — the caller decides via wrapStatusErr based on the verb.
+//
+// When Vault rejects the token as invalid or expired (403), the authenticator
+// is asked for a new one and the request is retried once.
 func (p *Provider) doRequest(ctx context.Context, method, url string, body []byte, contentType string) ([]byte, int, error) {
+	token, err := p.auth.Token(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	respBody, status, err := p.send(ctx, method, url, body, contentType, token)
+	if err != nil || !rejected(status, respBody) {
+		return respBody, status, err
+	}
+	fresh, rerr := p.auth.Refresh(ctx, token)
+	if rerr != nil {
+		serr := wrapStatusErr(status, respBody, method+" "+url)
+		return respBody, status, fmt.Errorf("%w; re-login failed: %v", serr, rerr)
+	}
+	if fresh == "" {
+		return respBody, status, nil
+	}
+	return p.send(ctx, method, url, body, contentType, fresh)
+}
+
+// rejected reports whether Vault refused the token as invalid or expired.
+func rejected(status int, body []byte) bool {
+	return status == http.StatusForbidden && isInvalidToken(body)
+}
+
+func (p *Provider) send(ctx context.Context, method, url string, body []byte, contentType, token string) ([]byte, int, error) {
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
@@ -208,7 +232,7 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 	if err != nil {
 		return nil, 0, fmt.Errorf("creating request: %w", err)
 	}
-	req.Header.Set("X-Vault-Token", p.token)
+	req.Header.Set("X-Vault-Token", token)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -224,6 +248,24 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 		return nil, resp.StatusCode, fmt.Errorf("reading response: %w", err)
 	}
 	return respBody, resp.StatusCode, nil
+}
+
+// isInvalidToken reports whether a 403 body says the token is invalid or
+// expired. Vault answers an expired token with either message.
+func isInvalidToken(body []byte) bool {
+	var e struct {
+		Errors []string `json:"errors"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return false
+	}
+	for _, m := range e.Errors {
+		m = strings.ToLower(m)
+		if strings.Contains(m, "invalid token") || strings.Contains(m, "permission denied") {
+			return true
+		}
+	}
+	return false
 }
 
 // wrapStatusErr converts a Vault HTTP status into a categorised error.

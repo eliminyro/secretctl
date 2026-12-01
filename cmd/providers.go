@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/eliminyro/secretctl/internal/config"
 	"github.com/eliminyro/secretctl/internal/provider"
@@ -63,18 +62,12 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 			return nil, fmt.Errorf("vault addr not configured")
 		}
 
-		token := ref.Config["token"]
-		if token == "" {
-			token = os.Getenv("VAULT_TOKEN")
-		}
-		if token == "" {
-			token = readVaultTokenFile()
-		}
-		if token == "" {
-			return nil, fmt.Errorf("vault token not available (set in config, VAULT_TOKEN env, or ~/.vault-token)")
+		auth, err := vaultAppRole(addr)
+		if err != nil {
+			return nil, err
 		}
 
-		return vault.New(addr, token), nil
+		return vault.New(addr, auth), nil
 
 	case "gcp":
 		projectID := ref.Config["project_id"] // optional — can come from template path
@@ -130,24 +123,17 @@ func buildProvider(ref config.ProviderRef) (provider.Provider, error) {
 	}
 }
 
-func readVaultTokenFile() string {
+// vaultAppRole builds the AppRole authenticator, the only way the vault
+// provider authenticates. The credentials file is read on first use.
+func vaultAppRole(addr string) (*vault.AppRole, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ""
+		return nil, fmt.Errorf("vault approle: %w", err)
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".vault-token"))
-	if err != nil {
-		return ""
+	credsPath := os.Getenv("SECRETCTL_VAULT_APPROLE_FILE")
+	if credsPath == "" {
+		credsPath = filepath.Join(home, ".config", "secretctl", "vault-approle.json")
 	}
-	token := strings.TrimSpace(string(data))
-
-	// Zero the original file bytes so they don't linger on the heap.
-	// TODO: vault.New() accepts a plain string, so the token will still live as
-	// an unprotected Go string inside the vault provider. A deeper fix would
-	// require the vault provider to use memguard internally.
-	for i := range data {
-		data[i] = 0
-	}
-
-	return token
+	cachePath := filepath.Join(home, ".cache", "secretctl", "vault-approle-token.json")
+	return vault.NewAppRole(addr, credsPath, cachePath), nil
 }
