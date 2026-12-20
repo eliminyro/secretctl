@@ -1,0 +1,42 @@
+# Docs-only changes skip inside each `ci check go` stage.
+when:
+  - event: pull_request
+    branch: master
+
+steps:
+  - name: sync-base
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    environment:
+      GH_TOKEN:
+        from_secret: gh_repo_token
+    commands:
+      - ci sync-base
+
+  - name: fmt
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    commands:
+      - ci check go fmt
+    depends_on: [sync-base]
+
+  - name: lint
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    commands:
+      - ci check go lint
+    depends_on: [sync-base]
+
+  - name: unit
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    commands:
+      - ci check go test
+    depends_on: [sync-base]
+
+  - name: vuln
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    commands:
+      - ci check go vuln
+    depends_on: [sync-base]

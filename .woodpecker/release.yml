@@ -1,0 +1,13 @@
+when:
+  - event: push
+    branch: master
+
+steps:
+  - name: release
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    environment:
+      GH_TOKEN:
+        from_secret: gh_repo_token
+    commands:
+      - ci release --require-event push
