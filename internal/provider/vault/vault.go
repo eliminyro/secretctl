@@ -210,6 +210,9 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 	fresh, rerr := p.auth.Refresh(ctx, token)
 	if rerr != nil {
 		serr := wrapStatusErr(status, respBody, method+" "+url)
+		if method != "GET" && method != "LIST" {
+			serr = writeStatusErr(status, respBody, method+" "+url)
+		}
 		return respBody, status, fmt.Errorf("%w; re-login failed: %v", serr, rerr)
 	}
 	if fresh == "" {

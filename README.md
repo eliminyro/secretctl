@@ -22,6 +22,8 @@ immediately and a provider outage is an error rather than a silently stale value
 |---|---|
 | `exec -- <cmd>` | Resolve templates in `<cmd>` and run it |
 | `get <ref>` | Fetch and print one value |
+| `put <ref>` | Write a value to vault or gcp (never printed) |
+| `delete <ref>` | Remove a vault field or version, or a gcp version or secret |
 | `tree [path]` | Recursively list what a provider holds |
 | `provider list` / `provider validate` | Show configured providers, check reachability |
 | `ssh --key <ref>` | SSH using an ephemeral key from a provider |
@@ -35,6 +37,43 @@ secretctl get gcp:project/secret-name
 
 Prefer `exec` when feeding a secret to a command — it keeps the value out of your shell history and
 terminal scrollback.
+
+### Writing secrets
+
+`put` and `delete` work on vault (KV v2) and gcp only, with the same reference syntax as `get`.
+Output lists refs, versions and counts, never values. Vault write errors carry no response body, and GCP errors are
+reduced to the status code.
+
+`put` takes the value from exactly one source. It is never a command-line argument.
+
+```bash
+secretctl put vault:mount@path:field --generate --length 40 --charset hex   # alnum (default), hex, base64url
+secretctl put gcp:project/secret --from vault:mount@path:field --create
+printf %s "$VALUE" | secretctl put vault:mount@path:field --stdin --overwrite
+```
+
+- `--generate` takes `--length` 1-4096 (default 32). `--stdin` reads up to 64 KiB and trims one trailing `\n` or `\r\n`.
+- An existing value is replaced only with `--overwrite`. `--dry-run` reports and writes nothing.
+- vault: the ref needs a field. Other fields are kept. The write uses check-and-set, so a concurrent
+  change fails the command. The field is read back and compared; a mismatch fails and the error names the written
+  version. Putting onto a soft-deleted latest version writes a version with only the new field; older versions stay
+  restorable.
+- gcp: adds a new version. A missing or empty secret needs `--create`. A secret whose latest version is disabled or
+  destroyed accepts a put without `--overwrite`. The overwrite check is not atomic, because GCP has no
+  compare-and-swap. The version is read back; a failure names the written version.
+
+```bash
+secretctl delete vault:mount@path:field         # new version without the field; old versions restorable
+secretctl delete vault:mount@path --force       # soft-delete the latest version
+secretctl delete gcp:project/secret:3           # disable version 3
+secretctl delete gcp:project/secret:3 --destroy --force
+secretctl delete gcp:project/secret --force     # delete the whole secret
+```
+
+Removing the last field of a vault secret also needs `--force` and soft-deletes the latest version.
+`--dry-run` checks the same flags as the real run, so `--force` is still required, and it fails if the target does
+not exist. `--destroy` and `--create` are rejected on vault refs.
+Vault versions are never destroyed. The vault AppRole policy and the GCP account need write access.
 
 ## Reference syntax
 

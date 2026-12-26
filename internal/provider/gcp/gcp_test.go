@@ -17,6 +17,8 @@ import (
 type mockClient struct {
 	accessFn         func(ctx context.Context, req *secretmanagerpb.AccessSecretVersionRequest) (*secretmanagerpb.AccessSecretVersionResponse, error)
 	listFn           func(ctx context.Context, req *secretmanagerpb.ListSecretsRequest) secretIterator
+	getSecretFn      func(ctx context.Context, req *secretmanagerpb.GetSecretRequest) (*secretmanagerpb.Secret, error)
+	getVersionFn     func(ctx context.Context, req *secretmanagerpb.GetSecretVersionRequest) (*secretmanagerpb.SecretVersion, error)
 	createFn         func(ctx context.Context, req *secretmanagerpb.CreateSecretRequest) (*secretmanagerpb.Secret, error)
 	addVersionFn     func(ctx context.Context, req *secretmanagerpb.AddSecretVersionRequest) (*secretmanagerpb.SecretVersion, error)
 	disableVersionFn func(ctx context.Context, req *secretmanagerpb.DisableSecretVersionRequest) (*secretmanagerpb.SecretVersion, error)
@@ -30,6 +32,20 @@ func (m *mockClient) AccessSecretVersion(ctx context.Context, req *secretmanager
 
 func (m *mockClient) ListSecrets(ctx context.Context, req *secretmanagerpb.ListSecretsRequest, _ ...interface{}) secretIterator {
 	return m.listFn(ctx, req)
+}
+
+func (m *mockClient) GetSecret(ctx context.Context, req *secretmanagerpb.GetSecretRequest, _ ...interface{}) (*secretmanagerpb.Secret, error) {
+	if m.getSecretFn == nil {
+		return nil, fmt.Errorf("GetSecret called but not stubbed")
+	}
+	return m.getSecretFn(ctx, req)
+}
+
+func (m *mockClient) GetSecretVersion(ctx context.Context, req *secretmanagerpb.GetSecretVersionRequest, _ ...interface{}) (*secretmanagerpb.SecretVersion, error) {
+	if m.getVersionFn == nil {
+		return nil, fmt.Errorf("GetSecretVersion called but not stubbed")
+	}
+	return m.getVersionFn(ctx, req)
 }
 
 func (m *mockClient) CreateSecret(ctx context.Context, req *secretmanagerpb.CreateSecretRequest, _ ...interface{}) (*secretmanagerpb.Secret, error) {

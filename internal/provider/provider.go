@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/eliminyro/secretctl/internal/memguard"
 )
 
 // Secret represents a fetched secret value.
@@ -53,6 +55,44 @@ type Provider interface {
 
 	// List lists secrets or paths at the given prefix.
 	List(ctx context.Context, path string) ([]ListEntry, error)
+}
+
+// PutRequest asks a Writer to store one value. Value stays in protected memory.
+type PutRequest struct {
+	Path    string // same meaning as FetchRequest.Path
+	Field   string // vault: field to set (required)
+	Project string // gcp: project ID
+
+	Value     *memguard.SecureBytes
+	Overwrite bool // replace an existing value
+	Create    bool // gcp: create the secret when it does not exist
+	DryRun    bool // check and report, write nothing
+}
+
+// DeleteRequest asks a Writer to remove a field, version or secret.
+type DeleteRequest struct {
+	Path    string
+	Field   string // vault: remove only this field
+	Project string // gcp: project ID
+	Version string // gcp: version to disable or destroy
+
+	Force   bool // required for removals that are hard to undo
+	Destroy bool // gcp: destroy the version instead of disabling it
+	DryRun  bool
+}
+
+// WriteResult describes what a write did. It never carries a secret value.
+type WriteResult struct {
+	Action  string // e.g. "create", "overwrite", "soft-delete"
+	Version string // resulting or affected version, when known
+	Detail  string // counts such as "fields=3"
+	DryRun  bool   // nothing was written
+}
+
+// Writer is implemented by providers that can change secrets.
+type Writer interface {
+	Put(ctx context.Context, req PutRequest) (*WriteResult, error)
+	Delete(ctx context.Context, req DeleteRequest) (*WriteResult, error)
 }
 
 // Registry holds all registered providers.
