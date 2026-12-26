@@ -20,6 +20,8 @@ import (
 type smClient interface {
 	AccessSecretVersion(ctx context.Context, req *secretmanagerpb.AccessSecretVersionRequest, opts ...interface{}) (*secretmanagerpb.AccessSecretVersionResponse, error)
 	ListSecrets(ctx context.Context, req *secretmanagerpb.ListSecretsRequest, opts ...interface{}) secretIterator
+	GetSecret(ctx context.Context, req *secretmanagerpb.GetSecretRequest, opts ...interface{}) (*secretmanagerpb.Secret, error)
+	GetSecretVersion(ctx context.Context, req *secretmanagerpb.GetSecretVersionRequest, opts ...interface{}) (*secretmanagerpb.SecretVersion, error)
 	CreateSecret(ctx context.Context, req *secretmanagerpb.CreateSecretRequest, opts ...interface{}) (*secretmanagerpb.Secret, error)
 	AddSecretVersion(ctx context.Context, req *secretmanagerpb.AddSecretVersionRequest, opts ...interface{}) (*secretmanagerpb.SecretVersion, error)
 	DisableSecretVersion(ctx context.Context, req *secretmanagerpb.DisableSecretVersionRequest, opts ...interface{}) (*secretmanagerpb.SecretVersion, error)
@@ -44,6 +46,14 @@ func (r *realClient) AccessSecretVersion(ctx context.Context, req *secretmanager
 
 func (r *realClient) ListSecrets(ctx context.Context, req *secretmanagerpb.ListSecretsRequest, _ ...interface{}) secretIterator {
 	return r.c.ListSecrets(ctx, req)
+}
+
+func (r *realClient) GetSecret(ctx context.Context, req *secretmanagerpb.GetSecretRequest, _ ...interface{}) (*secretmanagerpb.Secret, error) {
+	return r.c.GetSecret(ctx, req)
+}
+
+func (r *realClient) GetSecretVersion(ctx context.Context, req *secretmanagerpb.GetSecretVersionRequest, _ ...interface{}) (*secretmanagerpb.SecretVersion, error) {
+	return r.c.GetSecretVersion(ctx, req)
 }
 
 func (r *realClient) CreateSecret(ctx context.Context, req *secretmanagerpb.CreateSecretRequest, _ ...interface{}) (*secretmanagerpb.Secret, error) {
