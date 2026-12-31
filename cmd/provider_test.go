@@ -48,6 +48,7 @@ func TestProviderValidateCmd_Registration(t *testing.T) {
 
 func TestProviderListCmd_TableOutput(t *testing.T) {
 	setupTestConfigWithProviders(t)
+	resetFlags(t, providerListCmd, "format")
 
 	buf := new(bytes.Buffer)
 	cmd := rootCmd
@@ -67,6 +68,7 @@ func TestProviderListCmd_TableOutput(t *testing.T) {
 
 func TestProviderListCmd_JSONOutput(t *testing.T) {
 	setupTestConfigWithProviders(t)
+	resetFlags(t, providerListCmd, "format")
 
 	buf := new(bytes.Buffer)
 	cmd := rootCmd

@@ -1,12 +1,11 @@
 package cmd
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"os/signal"
 	"syscall"
 
 	"github.com/eliminyro/secretctl/internal/memguard"
@@ -19,9 +18,17 @@ var sshKeyTemplate string
 var sshCmd = &cobra.Command{
 	Use:   "ssh --key '{{<ref>}}' [--] <ssh args>...",
 	Short: "SSH with an ephemeral key from a secret provider",
-	Long: `Fetches a private key from a secret provider, serves it via a FIFO
-(never touches disk), and passes all remaining arguments to ssh. Put -- before
-them when any starts with a dash.
+	Long: `Fetches a private key from a secret provider and passes all remaining
+arguments to ssh. Put -- before them when any starts with a dash.
+
+The key is never written to disk: ssh gets it from an agent inside secretctl,
+on a private socket that lasts as long as ssh runs. A key with a passphrase is
+not supported. Agent forwarding is off unless -A is given, whatever your ssh
+config says; with -A the remote side can use the key while you are connected.
+
+A jump host (-J) is logged in to with your own ssh config and keys, not the
+fetched key. With ControlPersist, the shared connection stays open after
+secretctl ends.
 
 Examples:
   secretctl ssh --key '{{vault:mount@path:private_key}}' user@host
@@ -39,20 +46,37 @@ func init() {
 	rootCmd.AddCommand(sshCmd)
 }
 
+// runSSH exits with ssh's status only after sshSession's clean-up has run.
 func runSSH(cmd *cobra.Command, args []string) error {
+	code, err := sshSession(cmd, args)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		os.Exit(code)
+	}
+	return nil
+}
+
+// sshSession runs ssh with the key served by an in-process agent and returns ssh's exit status.
+func sshSession(cmd *cobra.Command, args []string) (int, error) {
 	// Parse the key template
 	refs := template.Parse(sshKeyTemplate)
 	if len(refs) == 0 {
-		return fmt.Errorf("no secret template found in --key value")
+		return 0, fmt.Errorf("no secret template found in --key value")
 	}
 	if len(refs) > 1 {
-		return fmt.Errorf("--key accepts exactly one template, found %d", len(refs))
+		return 0, fmt.Errorf("--key accepts exactly one template, found %d", len(refs))
 	}
 
 	// Resolve the key
-	reg, err := loadProviders()
-	if err != nil {
-		return fmt.Errorf("initializing providers: %w", err)
+	reg := testProviderRegistry
+	if reg == nil {
+		var err error
+		reg, err = loadProviders()
+		if err != nil {
+			return 0, fmt.Errorf("initializing providers: %w", err)
+		}
 	}
 
 	ctx := cmd.Context()
@@ -60,35 +84,42 @@ func runSSH(cmd *cobra.Command, args []string) error {
 
 	keyValue, err := resolveRef(ctx, reg, ref)
 	if err != nil {
-		return fmt.Errorf("fetching key: %w", err)
+		return 0, fmt.Errorf("fetching key: %w", err)
 	}
 
-	// Protect the key in memory: mlock + explicit zeroing on destroy
+	// Protect the fetched value in memory: mlock + explicit zeroing on destroy.
+	// The key parsed from it lives on the ordinary heap until the process ends.
 	key := memguard.NewFromString(keyValue)
 	defer key.Destroy()
 
-	// Create FIFO in a private directory (0700) to prevent race conditions
-	fifoPath, fifoCleanup, err := createFIFO()
+	keys, err := newKeyAgent(key.Bytes())
 	if err != nil {
-		return fmt.Errorf("creating FIFO: %w", err)
+		return 0, err
 	}
-	defer fifoCleanup()
 
-	// Write key to FIFO in background (blocks until ssh reads it)
-	errCh := make(chan error, 1)
-	go func() {
-		f, openErr := os.OpenFile(fifoPath, os.O_WRONLY, 0)
-		if openErr != nil {
-			errCh <- openErr
-			return
+	// Caught from before the socket exists, so that these never skip the clean-up. A SIGHUP
+	// or SIGINT the caller ignores (nohup, `&`) stays ignored for ssh too; Go does not
+	// report an inherited ignore of the other two.
+	signals := make(chan os.Signal, 4)
+	for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT} {
+		if !signal.Ignored(s) {
+			signal.Notify(signals, s)
 		}
-		_, writeErr := f.Write(key.Bytes())
-		_ = f.Close()
-		errCh <- writeErr
-	}()
+	}
+	defer signal.Stop(signals)
 
-	// Build ssh command: inject -i <fifo> and -o IdentityAgent=none
-	sshArgs := []string{"-i", fifoPath, "-o", "IdentityAgent=none"}
+	sock, stop, err := serveAgent(keys)
+	if err != nil {
+		return 0, fmt.Errorf("starting the key agent: %w", err)
+	}
+	defer stop()
+
+	// ssh takes the first value of an option, so these go before the user's arguments.
+	// IdentityFile=none keeps the default key files out; only -A overrides ForwardAgent=no.
+	sshArgs := []string{
+		"-o", "IdentityAgent=" + sock, "-o", "IdentitiesOnly=no",
+		"-o", "IdentityFile=none", "-o", "ForwardAgent=no",
+	}
 	sshArgs = append(sshArgs, args...)
 
 	c := exec.CommandContext(ctx, "ssh", sshArgs...)
@@ -96,50 +127,34 @@ func runSSH(cmd *cobra.Command, args []string) error {
 	c.Stdout = os.Stdout
 	c.Stderr = os.Stderr
 
-	if runErr := c.Run(); runErr != nil {
-		// Check FIFO write error
-		if writeErr := <-errCh; writeErr != nil {
-			return fmt.Errorf("writing key to FIFO: %w", writeErr)
+	if err := c.Start(); err != nil {
+		return 0, fmt.Errorf("ssh: %w", err)
+	}
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		for {
+			select {
+			case s := <-signals:
+				if s != os.Interrupt { // ssh gets SIGINT from the terminal itself
+					_ = c.Process.Signal(s)
+				}
+			case <-ended:
+				return
+			}
 		}
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
-			os.Exit(exitErr.ExitCode())
+	}()
+
+	runErr := c.Wait()
+	var exitErr *exec.ExitError
+	if errors.As(runErr, &exitErr) {
+		if code := exitErr.ExitCode(); code >= 0 {
+			return code, nil
 		}
-		return fmt.Errorf("ssh: %w", runErr)
+		return 255, nil // ended by a signal
 	}
-
-	// Drain FIFO error channel
-	if writeErr := <-errCh; writeErr != nil {
-		return fmt.Errorf("writing key to FIFO: %w", writeErr)
+	if runErr != nil {
+		return 0, fmt.Errorf("ssh: %w", runErr)
 	}
-
-	return nil
-}
-
-// createFIFO creates a named pipe inside a private temp directory (0700)
-// to prevent other processes from racing to read it.
-// Returns the FIFO path and a cleanup function that removes both the FIFO and the directory.
-func createFIFO() (fifoPath string, cleanup func(), err error) {
-	dir, err := os.MkdirTemp("", "secretctl-ssh-")
-	if err != nil {
-		return "", nil, fmt.Errorf("creating private temp dir: %w", err)
-	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", nil, fmt.Errorf("securing temp dir: %w", err)
-	}
-
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", nil, err
-	}
-	fifoPath = filepath.Join(dir, hex.EncodeToString(b))
-
-	if err := syscall.Mkfifo(fifoPath, 0600); err != nil {
-		_ = os.RemoveAll(dir)
-		return "", nil, fmt.Errorf("mkfifo: %w", err)
-	}
-
-	cleanup = func() { _ = os.RemoveAll(dir) }
-	return fifoPath, cleanup, nil
+	return 0, nil
 }
