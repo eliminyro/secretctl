@@ -12,8 +12,9 @@ secretctl exec -- curl -H 'Authorization: Bearer {{vault:mount@path:field}}' htt
 secretctl exec -- psql "postgres://user:{{vault:mount@db:password}}@localhost/mydb"
 ```
 
-The value is fetched when the command runs, lives only in process memory, and is never written to
-disk. Reads always reach the provider — nothing is cached, so a rotated secret takes effect
+The value is fetched when the command runs. secretctl keeps it in memory and does not write it to
+disk. The program it runs gets the value wherever you put the reference: in an argument, it is visible
+in `ps` while that program runs. Reads always reach the provider — nothing is cached, so a rotated secret takes effect
 immediately and a provider outage is an error rather than a silently stale value.
 
 ## Commands
@@ -24,9 +25,9 @@ immediately and a provider outage is an error rather than a silently stale value
 | `get <ref>` | Fetch and print one value |
 | `put <ref>` | Write a value to vault or gcp (never printed) |
 | `delete <ref>` | Remove a vault field or version, or a gcp version or secret |
-| `tree [path]` | Recursively list what a provider holds |
-| `provider list` / `provider validate` | Show configured providers, check reachability |
-| `ssh --key <ref>` | SSH using an ephemeral key from a provider |
+| `tree --provider <name> [path]` | Recursively list what a provider holds |
+| `provider list` / `provider validate <name>` | Show configured providers, check reachability |
+| `ssh --key '{{<ref>}}' [--] <ssh args>...` | SSH using an ephemeral key from a provider; `--` goes before ssh options |
 | `update` | Install the latest release, see [Install](#install) |
 
 `get` and `exec` accept the same reference syntax; `get` takes it without the braces:
@@ -98,11 +99,21 @@ providers:
       # authenticates through AppRole, see "Vault tokens"
   - name: gcp
     type: gcp
+    config:
+      project_id: my-project # for `tree` and `provider` only; references name their project
 ```
 
-Supported provider types: `vault`, `gcp`, `aws`, `github`, `gitlab`, `k8s`, `generic`. All are
-read-only — secretctl cannot write, patch, or delete provider state, so the credentials it uses can
-be scoped read-only.
+Supported provider types: `vault`, `gcp`, `aws`, `github`, `k8s`. References (`exec`, `ssh`, `get`)
+and writes (`put`, `delete`) work with `vault` and `gcp` only. `aws`, `github` and `k8s` work with
+`tree` and `provider` only. Credentials need write access only for `put` and `delete`.
+
+Settings under `config:` for the last three:
+
+- `aws`: `region` (or `AWS_REGION` / `AWS_DEFAULT_REGION`), `access_key_id` and `secret_access_key` (or `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`); optional `endpoint`.
+- `github`: `token` and `owner`. `tree --provider github` needs a path: a repository name, or `org` for organization secrets.
+- `k8s`: all optional: `kubeconfig` (default `$KUBECONFIG`, then `~/.kube/config`), `context`, `namespace`.
+
+Where a command takes a provider `<name>`, give its type, such as `vault`.
 
 Sections from older versions (`server`, `store`, `cache`, `remote`, …) are ignored rather than
 rejected, so an existing config file keeps working untouched.
@@ -119,14 +130,18 @@ file is an error that names the path; it only matters when a vault template is r
 secretctl logs in with `POST /v1/auth/approle/login` and caches the client token in
 `~/.cache/secretctl/vault-approle-token.json` (file mode 0600, directory 0700). The cached token is
 reused until 60 seconds before it expires. If Vault rejects the cached token with 403 "invalid
-token" or "permission denied", secretctl logs in again once per process and retries the read. Other
+token" or "permission denied", secretctl logs in again once per process and retries the request, reads and writes alike. Other
 errors are returned as they are.
 
 ## Leak guard
 
-Commands whose only effect would be to print a resolved secret are refused. This is deliberate:
-resolving a secret so it can be echoed defeats the point of resolving it at run time. Feed secrets
-to programs that consume them, not to your terminal.
+`exec` runs a command holding a reference only if every command in it is on an allowlist of programs
+that consume secrets, such as `curl`, `kubectl`, `psql`, `docker`, `git` or a script run by `python`.
+Anything else is refused, as are commands that print (`echo`, `cat`, `env`) and inline code
+(`sh -c`, `python -c`), also behind `sudo`, `docker exec`, `kubectl exec`, `timeout` or `nohup`.
+The full list is in [`leakguard.go`](internal/leakguard/leakguard.go).
+
+The guard catches mistakes and is not a sandbox: an allowed program can still print what it is given.
 
 ## Install
 

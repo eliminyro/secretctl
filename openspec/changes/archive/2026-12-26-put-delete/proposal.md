@@ -18,7 +18,7 @@ secretctl only reads. An AI agent that runs it must never see secret values, so 
 
 ### Modified Capabilities
 
-None. The earlier "read-only providers" goal in `strip-to-client` is narrowed: the Provider read interface is unchanged, writes live in a separate optional interface.
+None. The earlier "read-only providers" goal is narrowed: the Provider read interface is unchanged, writes live in a separate optional interface.
 
 ## Impact
 

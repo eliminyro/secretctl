@@ -1,0 +1,123 @@
+name: release
+
+# A merge touching what ships is tagged by `ci release` and published in the same run, as the
+# release commit's [skip ci] also covers the tag. After a failed publish, use "Re-run failed
+# jobs" or dispatch this workflow on the tag; "Re-run all jobs" does not republish it.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - cmd/**
+      - internal/**
+      - main.go
+      - go.mod
+      - go.sum
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    if: github.ref_type == 'branch' && github.ref_name == 'master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/eliminyro/ci-tool:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      should_release: ${{ steps.cut.outputs.should_release }}
+      tag: ${{ steps.cut.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          # The tip, so a queued run does not fail on a non-fast-forward push.
+          ref: master
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # No GH_TOKEN in the env: ci release must push over the deploy-key SSH setup.
+      - name: Cut release
+        id: cut
+        run: ci release
+
+  # Runs after a cut that tagged, or on a hand-pushed or re-dispatched tag.
+  publish:
+    needs: cut
+    if: >-
+      always() && (github.ref_type == 'tag' ||
+      (needs.cut.result == 'success' && needs.cut.outputs.should_release == 'true'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.cut.outputs.tag || github.ref_name }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag $TAG is not vX.Y.Z, not publishing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6.1.0
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-go@v6.5.0
+        with:
+          go-version-file: go.mod
+
+      # A tag on a broken tree must not produce a release.
+      - name: Build and test
+        run: |
+          go build ./...
+          go vet ./...
+          go test ./...
+
+      - name: Cross-build stamped binaries
+        run: |
+          mkdir -p dist
+          for platform in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            os="${platform%/*}"
+            arch="${platform#*/}"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build \
+              -trimpath \
+              -ldflags "-s -w -X github.com/eliminyro/secretctl/cmd.Version=${TAG}" \
+              -o "dist/secretctl_${os}_${arch}" \
+              .
+          done
+
+      - name: Checksums
+        run: cd dist && sha256sum secretctl_* > checksums.txt
+
+      # A tag behind a higher one is never published. ci release annotates its tags
+      # with the changelog entry; a lightweight tag gets GitHub-generated notes.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tags=$(git ls-remote --tags --refs origin 'v*')
+          newest=$(echo "$tags" | sed 's|.*refs/tags/||' | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1) || newest=
+          if [ "$(printf '%s\n' "$TAG" "$newest" | sort -V | tail -n 1)" != "$TAG" ]; then
+            echo "newer tag $newest exists, not publishing $TAG"
+            exit 0
+          fi
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft) || draft=none
+          case "$draft" in
+            false) echo "release $TAG already exists"; exit 0 ;;
+            # Left by a killed upload; the tag stays.
+            true) gh release delete "$TAG" --yes ;;
+          esac
+          notes=--generate-notes
+          [ "$(git cat-file -t "$TAG")" = tag ] && notes=--notes-from-tag
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" "$notes"

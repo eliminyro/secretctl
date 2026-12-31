@@ -17,15 +17,16 @@ import (
 var sshKeyTemplate string
 
 var sshCmd = &cobra.Command{
-	Use:   "ssh --key <template> [ssh args...]",
+	Use:   "ssh --key '{{<ref>}}' [--] <ssh args>...",
 	Short: "SSH with an ephemeral key from a secret provider",
 	Long: `Fetches a private key from a secret provider, serves it via a FIFO
-(never touches disk), and passes all remaining arguments to ssh.
+(never touches disk), and passes all remaining arguments to ssh. Put -- before
+them when any starts with a dash.
 
 Examples:
-  secretctl ssh --key '{{vault:ansible@ssh/ovh:private_key}}' user@host
-  secretctl ssh --key '{{gcp:project/ssh-key}}' -p 2222 user@host -- ls -la
-  secretctl ssh --key '{{vault:ansible@ssh/ovh:private_key}}' user@host -L 8080:localhost:80`,
+  secretctl ssh --key '{{vault:mount@path:private_key}}' user@host
+  secretctl ssh --key '{{gcp:project/ssh-key}}' -- -p 2222 user@host ls -la
+  secretctl ssh --key '{{vault:mount@path:private_key}}' -- -L 8080:localhost:80 user@host`,
 	Args:                  cobra.MinimumNArgs(1),
 	DisableFlagParsing:    false,
 	DisableFlagsInUseLine: true,

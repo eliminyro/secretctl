@@ -32,7 +32,7 @@ go.work.sum
 # .idea/
 # .vscode/
 
-# Session-local plans / specs — not part of the durable record (feedback_no_transient_doc_commits).
+# Session-local plans / specs — not part of the durable record.
 docs/
 
 # Release pipeline output

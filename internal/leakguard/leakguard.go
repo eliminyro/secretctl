@@ -8,14 +8,9 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// DefaultAllowedPatterns are regexes matching commands permitted to consume
-// secret templates. Matched against the unwrapped command (see unwrap), so a
-// leaky command nested in a wrapper is judged on its inner command, and an
-// interpreter is allowed for script files while inline `-c`/`-e` is blocked.
-//
-// This mirrors the claude-hook-engine leak-guard so a command the hook allows
-// isn't then rejected here (and vice versa). ssh is intentionally absent — it
-// runs an opaque remote command, so a secret on its command line leaks.
+// DefaultAllowedPatterns match the unwrapped commands that may consume secrets.
+// ssh is absent: it runs an opaque remote command, so a secret on its command
+// line leaks.
 var DefaultAllowedPatterns = []string{
 	`(^|/)(curl|wget)(\s|$)`,
 	`(^|/)(kubectl|helm)(\s|$)`,

@@ -27,7 +27,7 @@ The vault provider SHALL authenticate only through AppRole. The credentials file
 
 ### Requirement: AppRole token cache
 
-secretctl SHALL cache the AppRole client token and its expiry, together with the vault addr and a SHA-256 of the `role_id`, in `~/.cache/secretctl/vault-approle-token.json` (file mode 0600, directory mode 0700 enforced on an existing directory, written atomically). This is the only secret secretctl writes to disk. A cache for another addr or role SHALL be ignored. The token in use SHALL be kept in memory for the rest of the process. The cached token SHALL be reused until 60 seconds before expiry. When Vault rejects the cached token with 403 "invalid token" or "permission denied", secretctl SHALL log in again and retry the read, at most once per process. Errors SHALL NOT contain any token.
+secretctl SHALL cache the AppRole client token and its expiry, together with the vault addr and a SHA-256 of the `role_id`, in `~/.cache/secretctl/vault-approle-token.json` (file mode 0600, directory mode 0700 enforced on an existing directory, written atomically). This is the only secret secretctl writes to disk. A cache for another addr or role SHALL be ignored. The token in use SHALL be kept in memory for the rest of the process. The cached token SHALL be reused until 60 seconds before expiry. When Vault rejects the cached token with 403 "invalid token" or "permission denied", secretctl SHALL log in again and retry the request, at most once per process. Errors SHALL NOT contain any token.
 
 #### Scenario: Cache reused
 - **WHEN** a second process starts while the cached token has more than 60 seconds left

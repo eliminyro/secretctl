@@ -290,7 +290,7 @@ func TestCheckJudgesEverySimpleCommand(t *testing.T) {
 
 func TestCheckAllowsHeredocScript(t *testing.T) {
 	g := DefaultGuard()
-	script := "kubectl apply -n a11s -f - <<'EOF'\nvalue: secret\nEOF"
+	script := "kubectl apply -n demo -f - <<'EOF'\nvalue: secret\nEOF"
 	if err := g.Check(script); err != nil {
 		t.Errorf("heredoc fed to kubectl should be allowed: %v", err)
 	}
