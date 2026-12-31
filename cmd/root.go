@@ -40,6 +40,8 @@ func init() {
 		Version = selfupdate.ResolveVersion(Version, info.Main.Version)
 	}
 	rootCmd.Version = Version
+	// No subcommand may define its own, or it would lose the update check.
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, _ []string) { startBackgroundUpdate(cmd) }
 
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default ~/.config/secretctl/config.yaml)")
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "enable debug output on stderr")

@@ -28,7 +28,7 @@ immediately and a provider outage is an error rather than a silently stale value
 | `tree --provider <name> [path]` | Recursively list what a provider holds |
 | `provider list` / `provider validate <name>` | Show configured providers, check reachability |
 | `ssh --key '{{<ref>}}' [--] <ssh args>...` | SSH using an ephemeral key from a provider; `--` goes before ssh options |
-| `update` | Install the latest release, see [Install](#install) |
+| `update` | Install the latest release now, see [Updates](#updates) |
 
 `get` and `exec` accept the same reference syntax; `get` takes it without the braces:
 
@@ -145,21 +145,34 @@ The guard catches mistakes and is not a sandbox: an allowed program can still pr
 
 ## Install
 
-Releases carry one static binary per platform (`secretctl_<os>_<arch>`) and `checksums.txt`. The
-repository is private, so installing and updating go through a logged-in
-[`gh`](https://cli.github.com) CLI. First install, here for macOS on Apple silicon:
+Releases carry one static binary per platform (`secretctl_<os>_<arch>`, for `darwin` and `linux` on
+`amd64` and `arm64`) and `checksums.txt`. For macOS on Apple silicon:
 
 ```bash
-gh release download --repo github.com/eliminyro/secretctl --pattern secretctl_darwin_arm64 --output secretctl
-chmod +x secretctl && mv secretctl ~/.local/bin/
+base=https://github.com/eliminyro/secretctl/releases/latest/download
+curl -fsSLO "$base/secretctl_darwin_arm64"
+curl -fsSLO "$base/checksums.txt"
+grep ' secretctl_darwin_arm64$' checksums.txt | shasum -a 256 -c &&
+  mkdir -p ~/.local/bin &&
+  install -m 755 secretctl_darwin_arm64 ~/.local/bin/secretctl
 ```
 
-`secretctl update` installs the latest release over the running binary. To update from a Claude Code
-`SessionStart` hook, use:
+On Linux use the matching file name and `sha256sum -c` in place of `shasum -a 256 -c`.
 
-```bash
-secretctl update --scheduled
-```
+With a Go toolchain, `go install github.com/eliminyro/secretctl@latest` works too.
 
-It checks at most once a day, skips releases younger than 3 hours, does nothing when
-`secretctl version` reports `dev`, prints a line only when it installed something, and always exits 0.
+## Updates
+
+**secretctl replaces its own binary with newer releases.** When you run a command, it checks GitHub
+at most once a day, in the background, without delaying or changing the command. A release is
+installed once it is at least 3 hours old, after its checksum and reported version are verified. The
+next run uses the new version, and `secretctl version` shows which one that is. If a release is
+withdrawn, the latest remaining one is installed, even when it is older.
+
+`secretctl update` installs the latest release right away and prints what it did, or why it could
+not.
+
+Builds for which `secretctl version` reports `dev` never check on their own.
+
+Updates need the binary's directory and your cache directory to be writable by you.
+`secretctl --debug <command>` shows why a check did not start or how the last one ended.
