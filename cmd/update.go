@@ -11,15 +11,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// closeInherited is replaced by tests, which run the command in-process.
+var closeInherited = closeInheritedFds
+
 func newUpdateCmd(build func() (*selfupdate.Updater, error)) *cobra.Command {
 	var scheduled bool
 	c := &cobra.Command{
 		Use:          "update",
-		Short:        "Install the latest release (needs a logged-in gh CLI)",
+		Short:        "Install the latest release",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			// Cancel rather than die, so the temp dir is removed and gh is stopped.
+			// First, before anything here opens a descriptor of its own.
+			if scheduled {
+				closeInherited()
+			}
+			// Cancel rather than die, so that the temp dir is removed.
 			signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
 			if !signal.Ignored(syscall.SIGHUP) {
 				signals = append(signals, syscall.SIGHUP)
@@ -36,7 +43,7 @@ func newUpdateCmd(build func() (*selfupdate.Updater, error)) *cobra.Command {
 					line, err = u.Update(ctx)
 				}
 			}
-			// A session-start hook must never fail or add noise to the session.
+			// Unattended runs must never fail or print errors.
 			if err != nil && scheduled {
 				debugf("scheduled update: %v", err)
 				return nil
@@ -48,7 +55,8 @@ func newUpdateCmd(build func() (*selfupdate.Updater, error)) *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&scheduled, "scheduled", false,
-		"for a session-start hook: check at most once a day, stay silent on failure")
+		"the background check: at most once a day, silent on failure")
+	_ = c.Flags().MarkHidden("scheduled")
 	return c
 }
 
@@ -60,11 +68,12 @@ func runningUpdater() (*selfupdate.Updater, error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return nil, fmt.Errorf("resolving the running binary: %w", err)
 	}
-	u := &selfupdate.Updater{Version: Version, Target: exe, Gh: selfupdate.RunGh, Debugf: debugf}
-	// Kept out of ~/.cache/secretctl, which holds the Vault token.
-	if dir, err := os.UserCacheDir(); err == nil {
-		u.Stamp = filepath.Join(dir, "secretctl-update", "last-check")
+	u := &selfupdate.Updater{
+		Version: Version, Target: exe, Debugf: debugf,
+		APIBase: selfupdate.APIBase, DownloadBase: selfupdate.DownloadBase,
 	}
+	// Without a cache directory the stamp stays empty and is not stored.
+	u.Stamp, _ = selfupdate.StampPath()
 	return u, nil
 }
 
