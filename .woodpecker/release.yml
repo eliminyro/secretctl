@@ -11,3 +11,48 @@ steps:
         from_secret: gh_repo_token
     commands:
       - ci release --require-event push
+
+  # Publishes the tag cut from this commit, also when the pipeline is re-run after a
+  # failed publish. Tags of other commits are left alone: their release may have
+  # been withdrawn.
+  - name: publish
+    image: ghcr.io/eliminyro/ci-tool:latest
+    pull: true
+    environment:
+      GH_TOKEN:
+        from_secret: gh_repo_token
+    commands:
+      - |
+        set -eu
+        repo=github.com/eliminyro/secretctl
+        version=$(git tag --list 'v*' --sort=-v:refname | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+        if [ -z "$version" ]; then
+          echo "no release tag, nothing to publish"
+          exit 0
+        fi
+        # HEAD is the release commit after a cut, and its parent on a re-run.
+        head=$(git rev-parse HEAD)
+        case " $(git rev-list --no-walk --parents "$version") " in
+          *" $head "*) ;;
+          *) echo "no release cut from this commit, nothing to publish"; exit 0 ;;
+        esac
+        apk add --no-cache github-cli
+        draft=$(gh release view "$version" --repo "$repo" --json isDraft --jq .isDraft) || draft=none
+        case "$draft" in
+          false) echo "release $version already exists"; exit 0 ;;
+          # Left by an upload that was killed; gh cleans up after any other failure.
+          true) gh release delete "$version" --repo "$repo" --yes ;;
+        esac
+        git checkout --quiet --detach "$version"
+        mkdir -p dist
+        for platform in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+          os=$${platform%/*}
+          arch=$${platform#*/}
+          GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X github.com/eliminyro/secretctl/cmd.Version=$version" \
+            -o "dist/secretctl_$${os}_$${arch}" .
+        done
+        (cd dist && sha256sum secretctl_* > checksums.txt)
+        # No --repo: gh rejects it with --notes-from-tag, which reads the local tag.
+        gh release create "$version" dist/secretctl_* dist/checksums.txt --verify-tag --title "$version" --notes-from-tag
+    depends_on: [release]

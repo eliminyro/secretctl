@@ -34,3 +34,6 @@ go.work.sum
 
 # Session-local plans / specs — not part of the durable record (feedback_no_transient_doc_commits).
 docs/
+
+# Release pipeline output
+dist/
