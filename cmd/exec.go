@@ -33,6 +33,12 @@ Anywhere else, set NAME= to it first and use "$NAME". A shell the command starts
 (docker run image sh -c '…', ansible host -m shell -a '…') parses its command
 line again, so there the value still needs quoting.
 
+The leak guard: exec runs a script holding a reference only if every command in
+it is one of the listed programs (curl, kubectl, psql, git and others; see the
+README), also behind sudo, timeout, nohup, docker exec, podman exec or kubectl
+exec. Inline code (python -c, node -e) and commands such as echo and cat are
+refused. To pipe the result, pipe the output of "secretctl exec" onward.
+
 Examples:
   secretctl exec -- curl -H 'Authorization: Bearer {{vault:mount@path:api_key}}' https://api.example
   secretctl exec -- psql 'postgres://user:{{vault:mount@db:password}}@localhost/mydb'
