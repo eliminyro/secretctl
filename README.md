@@ -86,6 +86,37 @@ Vault versions are never destroyed. The vault AppRole policy and the GCP account
 | `{{gcp:project/secret}}` | GCP Secret Manager, latest version |
 | `{{gcp:project/secret:version}}` | GCP Secret Manager, specific version |
 
+### How `exec` treats a value
+
+A value is always one piece of text: it is never split into words, expanded, matched as a pattern or
+run as shell code, so spaces, quotes, `$` and newlines need no extra quoting.
+
+A reference may stand alone or inside a word, quoted or not, in:
+
+- an argument of a command, but not the command name
+- the value of an assignment, also with `export`, `declare`, `local`, `readonly` and `typeset`
+- a heredoc or here-string
+- the list of a `for … in`
+
+Anywhere else the command is refused before anything runs. Put the value in a variable first, with
+`NAME=` in front of the reference, and use `"$NAME"` there. The variable follows normal shell rules, so
+quote it.
+
+Two kinds of argument, list word or array element are refused too:
+
+- with an unquoted `*`, `?` or `[` (a file name pattern), such as a URL with a query: quote the word, as a backslash is not enough
+- with an unquoted brace expansion: quote the braces or write the words out
+
+A shell started by the command parses its own command line again, so there the value still needs
+quoting, as in `docker run image sh -c '…'` or `ansible host -m shell -a '…'`. `eval`, `trap` and
+`alias` also parse text again, and the leak guard refuses them.
+
+A value that starts with `-` is still an option to the program; use `--` or a prefix where that
+matters. A value with a NUL byte or invalid UTF-8 cannot be used in `exec`.
+
+Errors from the leak guard, parsing and lookup carry no value. Messages of the shell interpreter and
+of the programs that run are their own: a redirect to a file that cannot be opened prints its path.
+
 ## Configuration
 
 `~/.config/secretctl/config.yaml`, and it is only a provider list:

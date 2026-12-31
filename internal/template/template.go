@@ -123,20 +123,22 @@ func parseGCP(ref *Ref, body string) {
 }
 
 // Resolve replaces all template references in input using the resolver function.
+// Replaced text is never scanned again.
 func Resolve(input string, resolver func(ref Ref) (string, error)) (string, error) {
-	refs := Parse(input)
-	if len(refs) == 0 {
-		return input, nil
-	}
+	locs := templateRe.FindAllStringIndex(input, -1)
 
-	result := input
-	for _, ref := range refs {
+	var result strings.Builder
+	last := 0
+	for i, ref := range Parse(input) {
 		val, err := resolver(ref)
 		if err != nil {
 			return "", fmt.Errorf("resolving %s: %w", ref.Raw, err)
 		}
-		result = strings.Replace(result, ref.Raw, val, 1)
+		result.WriteString(input[last:locs[i][0]])
+		result.WriteString(val)
+		last = locs[i][1]
 	}
+	result.WriteString(input[last:])
 
-	return result, nil
+	return result.String(), nil
 }

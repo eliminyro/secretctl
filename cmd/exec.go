@@ -26,6 +26,13 @@ kept off secretctl's own command line. The program it runs gets each value where
 its reference stands (argument, environment or stdin); in an argument, ps shows
 it while that program runs.
 
+A value is always one piece of text: it is never split, expanded or run as shell
+code. A reference may stand, quoted or not, in a command's arguments (not its
+name), an assignment's value, a heredoc or here-string, or a for … in list.
+Anywhere else, set NAME= to it first and use "$NAME". A shell the command starts
+(docker run image sh -c '…', ansible host -m shell -a '…') parses its command
+line again, so there the value still needs quoting.
+
 Examples:
   secretctl exec -- curl -H 'Authorization: Bearer {{vault:mount@path:api_key}}' https://api.example
   secretctl exec -- psql 'postgres://user:{{vault:mount@db:password}}@localhost/mydb'
