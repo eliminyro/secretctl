@@ -392,6 +392,62 @@ func TestRunRefusedBeforeLookup(t *testing.T) {
 	}
 }
 
+// Catches a failed redirect printing its path, which may be a value, a handler
+// that breaks redirects which can be opened, and one hiding paths without a secret.
+func TestRunRedirectErrorHidesPath(t *testing.T) {
+	dir := t.TempDir()
+	for name, c := range map[string]struct {
+		script string
+		fails  bool
+		named  bool // the script holds no reference, so the message names the file
+	}{
+		"read":         {`git --version < "$X"`, true, false},
+		"write":        {`git --version > "$X"`, true, false},
+		"all":          {`git --version &>> "$X"`, true, false},
+		"file":         {`git --version > "$OK"; git --version < "$OK" >/dev/null`, false, false},
+		"no reference": {`git --version < "$OK.missing/name"`, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("OK", filepath.Join(dir, "ok"))
+			read, write, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stderr := os.Stderr
+			os.Stderr = write
+			defer func() { os.Stderr = stderr }()
+			e := New(leakguard.DefaultGuard(), func(context.Context, template.Ref) (string, error) {
+				return filepath.Join(dir, "missing", "s3cret"), nil
+			})
+			script := c.script
+			if !c.named {
+				script = "X=" + ref + "; " + script
+			}
+			code, runErr := e.Run(context.Background(), script)
+			os.Stderr = stderr
+			if err := write.Close(); err != nil {
+				t.Fatal(err)
+			}
+			printed, err := io.ReadAll(read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runErr != nil || (code != 0) != c.fails {
+				t.Errorf("code %d, err %v", code, runErr)
+			}
+			if strings.Contains(string(printed), "s3cret") {
+				t.Errorf("value printed: %s", printed)
+			}
+			if c.named && !strings.Contains(string(printed), "missing/name") {
+				t.Errorf("message %q does not name the file", printed)
+			}
+			if c.fails && !c.named && !strings.Contains(string(printed), "open file: ") {
+				t.Errorf("message %q does not say the open failed", printed)
+			}
+		})
+	}
+}
+
 // Catches a reference that is only commented out waking the leak guard.
 func TestRunCommentOnlyReferenceSkipsGuard(t *testing.T) {
 	e := New(leakguard.DefaultGuard(), nil)

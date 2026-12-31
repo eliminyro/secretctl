@@ -14,13 +14,13 @@ import (
 	"github.com/eliminyro/secretctl/internal/template"
 )
 
-// script is a parsed command whose references are empty quoted parts, filled after lookup.
-// Values only ever enter the AST this way, so the shell parser never reads them.
+// script is a parsed command whose references are quoted parts, holding markers for the leak
+// guard and then values. Values enter the AST only this way, so the shell parser never reads them.
 type script struct {
 	prog    *syntax.File
 	refs    []template.Ref // distinct references, in source order
 	slots   []slot
-	marked  string            // the text that was parsed, markers for references
+	markers []string          // the word standing for each reference while parsing
 	restore *strings.Replacer // markers back to references
 }
 
@@ -59,21 +59,21 @@ func parseScript(command string) (*script, error) {
 	}
 
 	s := &script{}
-	var markers, restore []string
+	var restore []string
 	marked, err := template.Resolve(command, func(ref template.Ref) (string, error) {
 		i := slices.IndexFunc(s.refs, func(r template.Ref) bool { return r.Raw == ref.Raw })
 		if i < 0 {
 			i = len(s.refs)
 			s.refs = append(s.refs, ref)
-			markers = append(markers, prefix+"q"+strconv.Itoa(i)+"q")
-			restore = append(restore, markers[i], ref.Raw)
+			s.markers = append(s.markers, prefix+"q"+strconv.Itoa(i)+"q")
+			restore = append(restore, s.markers[i], ref.Raw)
 		}
-		return markers[i], nil
+		return s.markers[i], nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.marked, s.restore = marked, strings.NewReplacer(restore...)
+	s.restore = strings.NewReplacer(restore...)
 
 	s.prog, err = syntax.NewParser().Parse(strings.NewReader(marked), "secretctl-exec")
 	if err != nil {

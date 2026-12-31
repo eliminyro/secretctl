@@ -115,7 +115,8 @@ A value that starts with `-` is still an option to the program; use `--` or a pr
 matters. A value with a NUL byte or invalid UTF-8 cannot be used in `exec`.
 
 Errors from the leak guard, parsing and lookup carry no value. Messages of the shell interpreter and
-of the programs that run are their own: a redirect to a file that cannot be opened prints its path.
+of the programs that run are their own, except that in a script that holds a reference, a redirect to a
+file that cannot be opened names no path.
 
 ## Configuration
 
@@ -166,13 +167,35 @@ errors are returned as they are.
 
 ## Leak guard
 
-`exec` runs a command holding a reference only if every command in it is on an allowlist of programs
-that consume secrets, such as `curl`, `kubectl`, `psql`, `docker`, `git` or a script run by `python`.
-Anything else is refused, as are commands that print (`echo`, `cat`, `env`) and inline code
-(`sh -c`, `python -c`), also behind `sudo`, `docker exec`, `kubectl exec`, `timeout` or `nohup`.
-The full list is in [`leakguard.go`](internal/leakguard/leakguard.go).
+When a script holds a reference, `exec` checks every command in it, with or without a reference,
+before looking anything up, and runs the script only if all pass. The program a command runs, without its directory, must be one of:
 
-The guard catches mistakes and is not a sandbox: an allowed program can still print what it is given.
+```
+curl wget kubectl helm ansible ansible-playbook ansible-vault docker podman sshpass scp rsync
+psql mysql mongosh redis-cli openssl htpasswd aws gcloud az terraform tofu vault consul gh glab
+git npm pip go cargo python python3 node deno bun ruby perl php
+```
+
+Everything else is refused, including `echo`, `cat`, `env`, `eval`, `sh`, `select` and shell functions. To
+filter or pipe a result, pipe the output of `secretctl exec` onward.
+
+- The program name must be written out, without variables, substitutions, braces or file patterns.
+- Behind `sudo`, `timeout`, `nohup`, `docker exec`, `docker compose exec` (also `podman`) and
+  `kubectl exec`, the command they run is checked the same way. For `kubectl exec` it is what
+  follows `--`, which must be there; options after `exec` are not checked.
+- Before that command, an option the guard does not know, an unquoted variable or substitution, a
+  file pattern, braces or a subcommand that is not written out is refused.
+- `docker run`, `docker compose run`, `kubectl run` and `kubectl debug` are checked as `docker` and
+  `kubectl`.
+- Code on the command line is refused: `python -c`, `node -e`/`-p` (also `bun`), `bun exec`, `bun repl`,
+  `deno eval`, `ruby -e`, `perl -e`/`-E`, `php -r`/`-B`/`-R`/`-E` and their long forms. Running a
+  script file is allowed. An unquoted variable, substitution or pattern up to the script name is
+  refused, as is an unknown `deno` option before the subcommand.
+- `declare`, `typeset`, `export`, `readonly` and `local` may set variables but not print them.
+- The message of `${NAME:?message}` must be plain text, and the target of `>&` and `<&` written out.
+
+A script that runs no command is allowed unless it breaks one of the rules above. The guard catches mistakes and is not a sandbox: an allowed
+program can still print what it is given.
 
 ## Install
 

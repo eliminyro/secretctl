@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -44,9 +45,10 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 		return 1, fmt.Errorf("parsing command: %w", err)
 	}
 
-	// The guard reads the text the interpreter's tree came from.
+	// The guard judges the tree that runs, with a marker where each value will go.
 	if len(script.slots) > 0 {
-		if err := e.guard.Check(script.marked); err != nil {
+		script.fill(script.markers)
+		if err := e.guard.Check(script.prog); err != nil {
 			return 1, fmt.Errorf("leak guard: %s", script.restore.Replace(err.Error()))
 		}
 	}
@@ -83,8 +85,13 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 
 	// No shell subprocess, so no values on a `sh -c` cmdline. A program started
 	// here with a value in its arguments still shows it in ps.
+	open := interp.DefaultOpenHandler()
+	if len(script.slots) > 0 {
+		open = hidePath(open)
+	}
 	runner, err := interp.New(
 		interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
+		interp.OpenHandler(open),
 		interp.ExecHandlers(func(_ interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			return interp.DefaultExecHandler(2 * time.Second)
 		}),
@@ -109,6 +116,19 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 	}
 
 	return 0, nil
+}
+
+// hidePath keeps the path out of the message for a redirect that cannot be
+// opened, as it may be a value.
+func hidePath(open interp.OpenHandlerFunc) interp.OpenHandlerFunc {
+	return func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
+		f, err := open(ctx, path, flag, perm)
+		// The interpreter treats only an unwrapped *os.PathError as a failed redirect.
+		if pathErr, ok := err.(*os.PathError); ok {
+			err = &os.PathError{Op: pathErr.Op, Path: "file", Err: pathErr.Err}
+		}
+		return f, err
+	}
 }
 
 var errInterpreterPanic = errors.New("the shell interpreter crashed, so the command did not complete")
