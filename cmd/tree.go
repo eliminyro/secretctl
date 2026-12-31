@@ -18,10 +18,9 @@ querying the provider directly. Prints names only, never values.
 
   secretctl tree --provider vault 'mount@'
   secretctl tree --provider vault --depth 1 'mount@path'`,
-	Args:          cobra.MaximumNArgs(1),
-	RunE:          runTree,
-	SilenceErrors: true,
-	SilenceUsage:  true,
+	Args:         cobra.MaximumNArgs(1),
+	RunE:         runTree,
+	SilenceUsage: true,
 }
 
 var (

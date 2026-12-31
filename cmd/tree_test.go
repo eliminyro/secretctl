@@ -4,23 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/eliminyro/secretctl/internal/provider"
 )
 
-// resetTreeFlags clears package-level tree-flag vars before AND after a test
-// so cobra's persisted flag state can't leak between subtests.
+// resetTreeFlags keeps tree's flag state from leaking between tests.
 func resetTreeFlags(t *testing.T) {
 	t.Helper()
-	reset := func() {
-		treeProvider = ""
-		treeDepth = 0
-		treeFormat = "table"
-	}
-	reset()
-	t.Cleanup(reset)
+	resetFlags(t, treeCmd, "provider", "depth", "format")
 }
 
 // treeStub returns canned List responses keyed by path.
@@ -69,16 +63,38 @@ func TestTreeCmd_Flags(t *testing.T) {
 	}
 }
 
-func TestTreeCmd_RequiresProviderFlag(t *testing.T) {
-	resetTreeFlags(t)
-	setupTestConfig(t)
-	rootCmd.SetArgs([]string{"tree"})
-	buf := new(bytes.Buffer)
-	rootCmd.SetOut(buf)
-	rootCmd.SetErr(buf)
-	if err := rootCmd.Execute(); err == nil {
-		t.Fatal("expected error when --provider missing")
+// A silenced error leaves the user with exit status 1 and no reason.
+func TestTreeCmd_PrintsErrorOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"flag check", []string{"tree"}, "Error: required flag(s) \"provider\" not set\n"},
+		{"provider failure", []string{"tree", "--provider", "stub"}, "Error: tree \"stub\": list \"\": boom\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetTreeFlags(t)
+			setupTestConfig(t)
+			registerStub(t, failingList{stubReader{name: "stub"}})
+			var stdout, stderr bytes.Buffer
+			rootCmd.SetArgs(tc.args)
+			rootCmd.SetOut(&stdout)
+			rootCmd.SetErr(&stderr)
+			if err := rootCmd.Execute(); err == nil {
+				t.Fatal("want an error")
+			}
+			if stderr.String() != tc.want || stdout.Len() != 0 {
+				t.Errorf("stderr = %q, stdout = %q, want stderr %q only", stderr.String(), stdout.String(), tc.want)
+			}
+		})
 	}
+}
+
+type failingList struct{ stubReader }
+
+func (failingList) List(context.Context, string) ([]provider.ListEntry, error) {
+	return nil, errors.New("boom")
 }
 
 func TestTreeCmd_Recursive(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/eliminyro/secretctl/internal/provider"
+	"github.com/spf13/cobra"
 )
 
 // stubReader is a no-op Provider that test stubs embed and selectively
@@ -32,6 +33,21 @@ func registerStub(t *testing.T, p provider.Provider) {
 	old := testProviderRegistry
 	testProviderRegistry = reg
 	t.Cleanup(func() { testProviderRegistry = old })
+}
+
+// resetFlags restores the named flags before and after a test: they stay set on the shared rootCmd.
+func resetFlags(t *testing.T, c *cobra.Command, names ...string) {
+	t.Helper()
+	reset := func() {
+		for _, name := range names {
+			if f := c.Flags().Lookup(name); f != nil { // --help appears on first execute
+				_ = f.Value.Set(f.DefValue)
+				f.Changed = false
+			}
+		}
+	}
+	reset()
+	t.Cleanup(reset)
 }
 
 // writeTestConfig writes a config.yaml with the given body, points the

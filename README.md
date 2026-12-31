@@ -40,6 +40,24 @@ secretctl get gcp:project/secret-name
 Prefer `exec` when feeding a secret to a command — it keeps the value out of your shell history and
 terminal scrollback.
 
+### SSH
+
+```bash
+secretctl ssh --key '{{vault:mount@path:private_key}}' -- -p 2222 user@host
+```
+
+The key is never written to disk. secretctl serves it to `ssh` from an agent on a private socket,
+which only lists the key and signs with it, and lasts as long as `ssh` runs. secretctl exits with
+the status of `ssh`, or 255 when a signal ended it.
+
+- A key with a passphrase is not supported.
+- Your default key files are not used. Keys named by `IdentityFile` in your ssh config are still
+  tried after the fetched one.
+- Agent forwarding is off unless `-A` is given, whatever your ssh config says. With `-A` the remote
+  side can use the key while you are connected.
+- A jump host (`-J`) is logged in to with your own ssh config and keys, not the fetched key. With
+  `ControlPersist`, the shared connection stays open after secretctl ends.
+
 ### Writing secrets
 
 `put` and `delete` work on vault (KV v2) and gcp only, with the same reference syntax as `get`.
