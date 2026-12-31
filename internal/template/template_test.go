@@ -153,11 +153,25 @@ func TestResolveNoTemplates(t *testing.T) {
 	}
 }
 
+// Catches a value holding reference text being resolved again.
+func TestResolveDoesNotRescanValues(t *testing.T) {
+	values := map[string]string{"a": "{{secret:b}}", "b": "B"}
+	got, err := Resolve("{{secret:a}} {{secret:b}}", func(r Ref) (string, error) {
+		return values[r.Name], nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{{secret:b}} B"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestResolveError(t *testing.T) {
 	_, err := Resolve("{{secret:fail}}", func(ref Ref) (string, error) {
 		return "", fmt.Errorf("boom")
 	})
-	if err == nil {
-		t.Error("expected error")
+	if want := "resolving {{secret:fail}}: boom"; err == nil || err.Error() != want {
+		t.Errorf("err %v, want %q", err, want)
 	}
 }

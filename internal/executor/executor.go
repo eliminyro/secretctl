@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
@@ -33,16 +34,20 @@ func New(guard *leakguard.Guard, resolver Resolver) *Executor {
 	}
 }
 
-// Run resolves templates, runs the command in a Go shell interpreter and returns its exit
-// code. A program it starts gets each value where the reference stands (argument,
-// environment or stdin); ps shows it when it is an argument.
+// Run runs the command in a Go shell interpreter and returns its exit code. Each
+// reference's value is inserted as literal text where the reference stands; ps
+// shows it when it is in a program's arguments.
 func (e *Executor) Run(ctx context.Context, command string) (int, error) {
-	refs := template.Parse(command)
+	// Parse before any lookup, so a command that cannot run costs none.
+	script, err := parseScript(command)
+	if err != nil {
+		return 1, fmt.Errorf("parsing command: %w", err)
+	}
 
-	// If templates are present, check the leak guard
-	if len(refs) > 0 {
-		if err := e.guard.Check(command); err != nil {
-			return 1, fmt.Errorf("leak guard: %w", err)
+	// The guard reads the text the interpreter's tree came from.
+	if len(script.slots) > 0 {
+		if err := e.guard.Check(script.marked); err != nil {
+			return 1, fmt.Errorf("leak guard: %s", script.restore.Replace(err.Error()))
 		}
 	}
 
@@ -54,30 +59,27 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 		}
 	}()
 
-	resolved, err := template.Resolve(command, func(ref template.Ref) (string, error) {
-		val, resolveErr := e.resolver(ctx, ref)
-		if resolveErr != nil {
-			return "", resolveErr
+	values := make([]string, len(script.refs))
+	for i, ref := range script.refs {
+		if !script.used(i) {
+			continue // only in a comment
 		}
-		// Protect the resolved value in mmap'd memory
+		val, err := e.resolver(ctx, ref)
+		if err != nil {
+			return 1, fmt.Errorf("resolving templates: resolving %s: %w", ref.Raw, err)
+		}
+		// The interpreter panics on these in pattern matching and prints the value.
+		if !utf8.ValidString(val) || strings.ContainsRune(val, 0) {
+			return 1, fmt.Errorf("resolving templates: %s: the value holds a NUL byte or invalid UTF-8 "+
+				"and cannot be used in a command", ref.Raw)
+		}
+		// Protect this copy in mmap'd memory. The strings in the syntax tree are
+		// ordinary Go strings, neither protected nor zeroed.
 		sec := memguard.NewFromString(val)
 		secrets = append(secrets, sec)
-		return sec.String(), nil
-	})
-	if err != nil {
-		return 1, fmt.Errorf("resolving templates: %w", err)
+		values[i] = sec.String()
 	}
-
-	// Protect the full resolved command
-	resolvedGuard := memguard.NewFromString(resolved)
-	defer resolvedGuard.Destroy()
-
-	// Parse the resolved command into a shell AST
-	parser := syntax.NewParser()
-	prog, err := parser.Parse(strings.NewReader(resolvedGuard.String()), "secretctl-exec")
-	if err != nil {
-		return 1, fmt.Errorf("parsing command: %w", err)
-	}
+	script.fill(values)
 
 	// No shell subprocess, so no values on a `sh -c` cmdline. A program started
 	// here with a value in its arguments still shows it in ps.
@@ -91,10 +93,9 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 		return 1, fmt.Errorf("creating shell runner: %w", err)
 	}
 
-	err = runner.Run(ctx, prog)
+	err = runShell(ctx, runner, script.prog)
 
-	// Zero secrets before returning (deferred Destroy handles mmap cleanup)
-	resolvedGuard.Destroy()
+	// Zero the protected copies as soon as the command ends
 	for _, s := range secrets {
 		s.Destroy()
 	}
@@ -110,17 +111,16 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 	return 0, nil
 }
 
-// Resolve resolves templates without executing. Useful for dry-run.
-func (e *Executor) Resolve(ctx context.Context, command string) (string, error) {
-	refs := template.Parse(command)
+var errInterpreterPanic = errors.New("the shell interpreter crashed, so the command did not complete")
 
-	if len(refs) > 0 {
-		if err := e.guard.Check(command); err != nil {
-			return "", fmt.Errorf("leak guard: %w", err)
+// runShell turns an interpreter panic, whose message may hold a value, into a
+// fixed error. It cannot recover in the interpreter's own goroutines (pipes,
+// background jobs).
+func runShell(ctx context.Context, runner *interp.Runner, prog *syntax.File) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errInterpreterPanic
 		}
-	}
-
-	return template.Resolve(command, func(ref template.Ref) (string, error) {
-		return e.resolver(ctx, ref)
-	})
+	}()
+	return runner.Run(ctx, prog)
 }
