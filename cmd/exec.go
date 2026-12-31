@@ -21,13 +21,15 @@ var execCmd = &cobra.Command{
 	Use:   "exec -- <command>",
 	Short: "Execute a command with secret templates resolved",
 	Long: `Resolves provider templates in the command, checks the leak guard, and
-executes via sh -c. Values are fetched at run time and live only in process
-memory.
+runs it in a built-in Go shell interpreter. Values are fetched at run time and
+kept off secretctl's own command line. The program it runs gets each value where
+its reference stands (argument, environment or stdin); in an argument, ps shows
+it while that program runs.
 
 Examples:
-  secretctl exec -- curl -H 'Bearer {{vault:mount@path:api_key}}' https://api.com
+  secretctl exec -- curl -H 'Authorization: Bearer {{vault:mount@path:api_key}}' https://api.example
   secretctl exec -- psql 'postgres://user:{{vault:mount@db:password}}@localhost/mydb'
-  secretctl exec -- deploy.sh {{gcp:project/secret-name}}`,
+  secretctl exec -- curl -H 'X-API-Key: {{gcp:project/secret-name}}' https://api.example`,
 	Args:                  cobra.MinimumNArgs(1),
 	DisableFlagsInUseLine: true,
 	RunE:                  runExec,
@@ -42,7 +44,7 @@ func init() {
 
 const shellMetachars = " \t'\"\\$`!(){}|&;<>*?[]#~"
 
-// shellQuote quotes a string for safe use in sh -c if it contains shell metacharacters.
+// shellQuote quotes a word holding shell metacharacters, so the shell reads it as one word.
 func shellQuote(s string) string {
 	if !strings.ContainsAny(s, shellMetachars) {
 		return s

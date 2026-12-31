@@ -33,10 +33,9 @@ func New(guard *leakguard.Guard, resolver Resolver) *Executor {
 	}
 }
 
-// Run resolves templates in the command and executes it in-process
-// using a Go shell interpreter. Secrets never appear in /proc/cmdline.
-// Resolved values are held in mmap'd memory and zeroed after execution.
-// Returns the exit code and any error.
+// Run resolves templates, runs the command in a Go shell interpreter and returns its exit
+// code. A program it starts gets each value where the reference stands (argument,
+// environment or stdin); ps shows it when it is an argument.
 func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 	refs := template.Parse(command)
 
@@ -80,8 +79,8 @@ func (e *Executor) Run(ctx context.Context, command string) (int, error) {
 		return 1, fmt.Errorf("parsing command: %w", err)
 	}
 
-	// Execute in-process via the Go shell interpreter.
-	// Secrets stay in process memory — never in /proc/cmdline.
+	// No shell subprocess, so no values on a `sh -c` cmdline. A program started
+	// here with a value in its arguments still shows it in ps.
 	runner, err := interp.New(
 		interp.StdIO(os.Stdin, os.Stdout, os.Stderr),
 		interp.ExecHandlers(func(_ interp.ExecHandlerFunc) interp.ExecHandlerFunc {
