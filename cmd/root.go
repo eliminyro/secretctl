@@ -3,7 +3,9 @@ package cmd
 import (
 	"fmt"
 	"os"
+	buildinfo "runtime/debug"
 
+	"github.com/eliminyro/secretctl/internal/selfupdate"
 	"github.com/spf13/cobra"
 )
 
@@ -12,15 +14,14 @@ var (
 	debug   bool
 )
 
-// Version is injected at build time via -ldflags. Stays at "dev" for
-// local builds.
+// Version is injected at build time via -ldflags. Without it, init takes a plain
+// vX.Y.Z module version (go install, or a clean tagged checkout), else "dev".
 var Version = "dev"
 
 var rootCmd = &cobra.Command{
-	Use:     "secretctl",
-	Short:   "Secret lifecycle management",
-	Long:    "Resolve secret references and run commands with the values injected.",
-	Version: Version,
+	Use:   "secretctl",
+	Short: "Secret lifecycle management",
+	Long:  "Resolve secret references and run commands with the values injected.",
 }
 
 func Execute() error {
@@ -35,6 +36,11 @@ func debugf(format string, a ...any) {
 }
 
 func init() {
+	if info, ok := buildinfo.ReadBuildInfo(); ok {
+		Version = selfupdate.ResolveVersion(Version, info.Main.Version)
+	}
+	rootCmd.Version = Version
+
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default ~/.config/secretctl/config.yaml)")
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "enable debug output on stderr")
 

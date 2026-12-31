@@ -27,6 +27,7 @@ immediately and a provider outage is an error rather than a silently stale value
 | `tree [path]` | Recursively list what a provider holds |
 | `provider list` / `provider validate` | Show configured providers, check reachability |
 | `ssh --key <ref>` | SSH using an ephemeral key from a provider |
+| `update` | Install the latest release, see [Install](#install) |
 
 `get` and `exec` accept the same reference syntax; `get` takes it without the braces:
 
@@ -129,9 +130,21 @@ to programs that consume them, not to your terminal.
 
 ## Install
 
+Releases carry one static binary per platform (`secretctl_<os>_<arch>`) and `checksums.txt`. The
+repository is private, so installing and updating go through a logged-in
+[`gh`](https://cli.github.com) CLI. First install, here for macOS on Apple silicon:
+
 ```bash
-go install github.com/eliminyro/secretctl@latest
+gh release download --repo github.com/eliminyro/secretctl --pattern secretctl_darwin_arm64 --output secretctl
+chmod +x secretctl && mv secretctl ~/.local/bin/
 ```
 
-Builds with `CGO_ENABLED=0`; the binary is statically linked and has no database or system library
-dependencies.
+`secretctl update` installs the latest release over the running binary. To update from a Claude Code
+`SessionStart` hook, use:
+
+```bash
+secretctl update --scheduled
+```
+
+It checks at most once a day, skips releases younger than 3 hours, does nothing when
+`secretctl version` reports `dev`, prints a line only when it installed something, and always exits 0.
