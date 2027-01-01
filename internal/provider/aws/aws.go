@@ -119,30 +119,49 @@ func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (*provi
 }
 
 func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry, error) {
-	payload := `{}`
-	body, err := p.doRequest(ctx, "secretsmanager.ListSecrets", payload)
-	if err != nil {
-		return nil, fmt.Errorf("aws: listing secrets: %w", err)
-	}
+	req := struct {
+		MaxResults int    `json:"MaxResults"`
+		NextToken  string `json:"NextToken,omitempty"`
+	}{MaxResults: 100}
 
-	var resp struct {
-		SecretList []struct {
-			Name string            `json:"Name"`
-			Tags []json.RawMessage `json:"Tags"`
-		} `json:"SecretList"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("aws: parsing list response: %w", err)
-	}
+	entries := []provider.ListEntry{}
+	seen := map[string]bool{}
+	for {
+		payload, err := json.Marshal(req)
+		if err != nil {
+			return nil, fmt.Errorf("aws: encoding list request: %w", err)
+		}
+		body, err := p.doRequest(ctx, "secretsmanager.ListSecrets", string(payload))
+		if err != nil {
+			return nil, fmt.Errorf("aws: listing secrets: %w", err)
+		}
 
-	entries := make([]provider.ListEntry, 0, len(resp.SecretList))
-	for _, s := range resp.SecretList {
-		entries = append(entries, provider.ListEntry{
-			Name: s.Name,
-		})
-	}
+		var resp struct {
+			SecretList []struct {
+				Name string            `json:"Name"`
+				Tags []json.RawMessage `json:"Tags"`
+			} `json:"SecretList"`
+			NextToken string `json:"NextToken"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			return nil, fmt.Errorf("aws: parsing list response: %w", err)
+		}
+		for _, s := range resp.SecretList {
+			entries = append(entries, provider.ListEntry{
+				Name: s.Name,
+			})
+		}
 
-	return entries, nil
+		// A page may be empty and still carry a token, so only the token ends the loop.
+		if resp.NextToken == "" {
+			return entries, nil
+		}
+		if seen[resp.NextToken] {
+			return nil, fmt.Errorf("aws: listing secrets: repeated pagination token")
+		}
+		seen[resp.NextToken] = true
+		req.NextToken = resp.NextToken
+	}
 }
 
 // --- helpers ---

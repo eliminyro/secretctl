@@ -127,26 +127,46 @@ func (p *Provider) List(ctx context.Context, path string) ([]provider.ListEntry,
 			url.PathEscape(p.owner), url.PathEscape(path))
 	}
 
-	body, err := p.doGet(ctx, apiURL)
-	if err != nil {
-		return nil, fmt.Errorf("listing secrets at %s: %w", path, err)
-	}
+	entries := []provider.ListEntry{}
+	seen := map[string]bool{}
+	total := 0
+	// A total or name that disagrees with earlier pages means items shifted between them.
+	changed := fmt.Errorf("listing secrets at %s: the list changed while it was read; run the command again", path)
+	for page := 1; ; page++ {
+		body, err := p.doGet(ctx, fmt.Sprintf("%s?per_page=100&page=%d", apiURL, page))
+		if err != nil {
+			return nil, fmt.Errorf("listing secrets at %s: %w", path, err)
+		}
 
-	var resp struct {
-		Secrets []struct {
-			Name string `json:"name"`
-		} `json:"secrets"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("parsing response: %w", err)
-	}
+		var resp struct {
+			TotalCount int `json:"total_count"`
+			Secrets    []struct {
+				Name string `json:"name"`
+			} `json:"secrets"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			return nil, fmt.Errorf("parsing response: %w", err)
+		}
+		if page == 1 {
+			total = resp.TotalCount
+		} else if resp.TotalCount != total {
+			return nil, changed
+		}
+		for _, s := range resp.Secrets {
+			if seen[s.Name] {
+				return nil, changed
+			}
+			seen[s.Name] = true
+			entries = append(entries, provider.ListEntry{Name: s.Name})
+		}
 
-	entries := make([]provider.ListEntry, len(resp.Secrets))
-	for i, s := range resp.Secrets {
-		entries[i] = provider.ListEntry{Name: s.Name}
+		if len(entries) >= total {
+			return entries, nil
+		}
+		if len(resp.Secrets) == 0 {
+			return nil, fmt.Errorf("listing secrets at %s: got %d of %d secrets", path, len(entries), total)
+		}
 	}
-
-	return entries, nil
 }
 
 // --- helpers ---

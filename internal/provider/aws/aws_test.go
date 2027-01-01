@@ -255,6 +255,105 @@ func TestList(t *testing.T) {
 	}
 }
 
+func TestListAllPages(t *testing.T) {
+	// Keyed by the token the client sends. Tokens need JSON escaping, and one
+	// page is empty but not last.
+	pages := map[string]struct {
+		names []string
+		next  string
+	}{
+		"":      {[]string{"a", "b"}, `t"1\`},
+		`t"1\`:  {nil, "t2+/="},
+		"t2+/=": {[]string{"c"}, ""},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			MaxResults int
+			NextToken  string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		page, ok := pages[req.NextToken]
+		if !ok || req.MaxResults != 100 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		list := []map[string]any{}
+		for _, n := range page.names {
+			list = append(list, map[string]any{"Name": n})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"SecretList": list, "NextToken": page.next})
+	}))
+	defer srv.Close()
+
+	p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	entries, err := p.List(ctx, "")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name)
+	}
+	if got := strings.Join(names, ","); got != "a,b,c" {
+		t.Errorf("names = %q, want %q", got, "a,b,c")
+	}
+}
+
+func TestListPaginationErrors(t *testing.T) {
+	cases := []struct {
+		name       string
+		secondPage func(w http.ResponseWriter)
+		want       string
+	}{
+		{
+			name: "later page fails",
+			secondPage: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte("boom"))
+			},
+			want: "aws: listing secrets: status 500: boom",
+		},
+		{
+			name: "token repeats",
+			secondPage: func(w http.ResponseWriter) {
+				_, _ = w.Write([]byte(`{"SecretList":[{"Name":"b"}],"NextToken":"same"}`))
+			},
+			want: "aws: listing secrets: repeated pagination token",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls == 1 {
+					_, _ = w.Write([]byte(`{"SecretList":[{"Name":"a"}],"NextToken":"same"}`))
+					return
+				}
+				tc.secondPage(w)
+			}))
+			defer srv.Close()
+
+			p := NewWithBaseURL("us-east-1", "AKID", "secret", srv.URL)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			entries, err := p.List(ctx, "")
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if entries != nil {
+				t.Errorf("expected no entries, got %v", entries)
+			}
+		})
+	}
+}
+
 func TestListBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("not json"))
