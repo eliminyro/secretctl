@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/eliminyro/secretctl/internal/provider"
 )
@@ -262,6 +265,132 @@ func TestListOrgSecrets(t *testing.T) {
 
 	if len(entries) != 1 || entries[0].Name != "ORG_SECRET" {
 		t.Errorf("expected [ORG_SECRET], got %v", entries)
+	}
+}
+
+// pagedSecrets serves total secrets S000.. honouring per_page and page.
+func pagedSecrets(w http.ResponseWriter, r *http.Request, total int) {
+	perPage, err := strconv.Atoi(r.URL.Query().Get("per_page"))
+	if err != nil {
+		perPage = 30
+	}
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil {
+		page = 1
+	}
+	secrets := []map[string]any{}
+	for i := (page - 1) * perPage; i < total && i < page*perPage; i++ {
+		secrets = append(secrets, map[string]any{"name": fmt.Sprintf("S%03d", i)})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"total_count": total, "secrets": secrets})
+}
+
+func TestListAllPages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/orgs/owner/actions/secrets" {
+			http.NotFound(w, r)
+			return
+		}
+		pagedSecrets(w, r, 250)
+	}))
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "token", "owner")
+	entries, err := p.List(context.Background(), "org")
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	if len(entries) != 250 {
+		t.Fatalf("expected 250 entries, got %d", len(entries))
+	}
+	for i, e := range entries {
+		if want := fmt.Sprintf("S%03d", i); e.Name != want {
+			t.Fatalf("entries[%d] = %q, want %q", i, e.Name, want)
+		}
+	}
+}
+
+func TestListNoSecrets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"total_count":0,"secrets":[]}`))
+	}))
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "token", "owner")
+	entries, err := p.List(context.Background(), "repo")
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("List = %v, %v; want no entries and no error", entries, err)
+	}
+}
+
+func TestListLaterPageError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("boom"))
+			return
+		}
+		pagedSecrets(w, r, 150)
+	}))
+	defer srv.Close()
+
+	p := newTestProvider(srv.URL, "token", "owner")
+	entries, err := p.List(context.Background(), "repo")
+	const want = "listing secrets at repo: status 500: boom"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if entries != nil {
+		t.Errorf("expected no entries, got %d", len(entries))
+	}
+}
+
+func TestListInconsistentPages(t *testing.T) {
+	const changed = "listing secrets at repo: the list changed while it was read; run the command again"
+	cases := []struct {
+		name       string
+		secondPage string
+		want       string
+	}{
+		{
+			name:       "empty page before total",
+			secondPage: `{"total_count":3,"secrets":[]}`,
+			want:       "listing secrets at repo: got 1 of 3 secrets",
+		},
+		{
+			name:       "total changes",
+			secondPage: `{"total_count":2,"secrets":[{"name":"B"},{"name":"C"}]}`,
+			want:       changed,
+		},
+		{
+			name:       "name repeats",
+			secondPage: `{"total_count":3,"secrets":[{"name":"A"},{"name":"B"}]}`,
+			want:       changed,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("page") == "1" {
+					_, _ = w.Write([]byte(`{"total_count":3,"secrets":[{"name":"A"}]}`))
+					return
+				}
+				_, _ = w.Write([]byte(tc.secondPage))
+			}))
+			defer srv.Close()
+
+			p := newTestProvider(srv.URL, "token", "owner")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			entries, err := p.List(ctx, "repo")
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if entries != nil {
+				t.Errorf("expected no entries, got %v", entries)
+			}
+		})
 	}
 }
 
